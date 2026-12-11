@@ -6,6 +6,7 @@
 
 // === standard library includes (if any) ===
 // === standard library includes ===
+#include <cstdint>
 #include <memory>
 #include <vector>
 // === third-party includes (if any) ===
@@ -40,6 +41,11 @@ public:
                                  const std::vector<ConfidenceSample>& breathing_rate);
     void UpdateWithEdgeHrv(const ConfidenceSample& hrv);
     void UpdateWithEdgeEda(const std::vector<TraceSample>& eda_trace);
+    // A shared time axis for every trace (see OpenCvTracePlotter::SetTimeWindow).
+    void SetTimeWindow(int64_t window_us);
+    void SetNow(int64_t now_us);
+    // Where the traces are drawn: from the HUD's left edge, this wide (0 when it does not fit).
+    int TraceWidth() const { return trace_width_; }
     bool Render(cv::Mat& image);
 
     static const int minimal_width; // derived
@@ -55,6 +61,7 @@ private:
     static const int label_width;
 
     const int max_trace_points;
+    int trace_width_ = 0;
     bool width_sufficient = false;
     bool height_sufficient = false;
     cv::Rect2i hud_area;

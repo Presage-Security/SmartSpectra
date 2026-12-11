@@ -70,6 +70,14 @@ Thread safety: all public methods are thread-safe and may be called from any thr
   void SetOnAccumulatedMetrics(OnAccumulatedMetricsFn cb)
   ```
 
+  Accumulated output includes BMI's delivered value, alone if nothing else accumulated. It can still arrive after an error reported on OnError; it then holds what the session delivered before the error.
+
+- ```cpp
+  void SetOnMetricStatusChanged(OnMetricStatusChangedFn cb)
+  ```
+
+  Registers a callback for per-metric status changes. A session stops by itself once every requested metric is final (kDone, kNotAuthorized, kUnsupported or kFailed) and the session is authorized; a continuous metric is final only when denied, so a session measuring one runs until Stop(). A session whose every metric is denied reports them kNotAuthorized, then fails with kMetricNotAuthorized. With custom input, keep sending frames until the session stops or fails. Batches are timed at their frame, or just after the last frame once frames end, never earlier than a previous batch.
+
 - ```cpp
   void SetOnVideoOutput(OnVideoOutputFn cb)
   ```
@@ -94,25 +102,25 @@ Thread safety: all public methods are thread-safe and may be called from any thr
   [[nodiscard]] SmartSpectraError Start()
   ```
 
-  Starts a measurement session: authenticates, builds the processing pipeline, and begins processing. Returns the first error encountered, or Ok on success.
+  Starts a measurement session: authenticates, builds the processing pipeline, and begins processing. Returns the first error encountered, or Ok on success. A Stop() from another thread before processing begins makes it return kInvalidState.
 
 - ```cpp
   [[nodiscard]] SmartSpectraError Stop()
   ```
 
-  Stops the active measurement session or requests cancellation of a readiness check. For readiness, returns success without waiting; the blocking check returns Inconclusive after cleanup. Safe to call from another thread. Returns success immediately when no session or check is running.
+  Stops the active measurement session or requests cancellation of a readiness check. For readiness, returns success without waiting; the blocking check returns Inconclusive after cleanup. Safe to call from another thread. Returns success immediately when no session or check is running. With BMI requested, Stop() waits for an estimate already being computed, which can take minutes on a device without a GPU, and delivers BMI's result before the session reaches kIdle (and before a Stop() that began the stop returns). It also estimates a finished capture whose model is already on the device, waiting up to 10 s for the server's authorization answer if it is still outstanding, but never waits for a model download.
 
 - ```cpp
   [[nodiscard]] SmartSpectraError Reset()
   ```
 
-  Recovers from an unrecoverable error by tearing down and rebuilding the session. Use this after GetStatus() reports an error; for a normal restart after Stop(), call Start() instead. Source configuration is preserved.
+  Recovers from an unrecoverable error by tearing down and rebuilding the session. Use this after GetStatus() reports an error; for a normal restart after Stop(), call Start() instead. Source configuration is preserved. Like Stop(), it waits for a BMI estimate already being computed, but then discards it.
 
 - ```cpp
   bool WaitUntilComplete( std::chrono::milliseconds timeout = std::chrono::milliseconds::max())
   ```
 
-  Blocks until the session finishes or the timeout elapses. Returns true if it completed normally, false on timeout. File sources finish at end-of-file; camera sources finish when Stop() is called.
+  Blocks until the session finishes or the timeout elapses. Returns true if it completed normally, false on timeout. File sources finish at end-of-file; camera and custom-input sources finish when Stop() is called, or by themselves once every requested metric is final.
 
 - ```cpp
   [[nodiscard]] SmartSpectraError RequestInsight( const std::string& text, int32_t* out_request_id = nullptr)
@@ -333,7 +341,7 @@ Thread safety: all public methods are thread-safe and may be called from any thr
   virtual SmartSpectraError Send(const FrameBuffer& frame, int64_t timestamp_us) = 0
   ```
 
-  Submits a frame for processing. The frame is consumed synchronously — its pixels are copied before Send() returns — so you only need to keep `frame` and its backing memory valid for the duration of the call; nothing is retained afterward. (Callers passing borrowed plane pointers, e.g. an Android ImageProxy, rely on this.) Inspect the returned error: kNonMonotonicTimestamp and kTimestampGap reject only this frame, leave the session active, and do not invoke SetOnError. Rejected timestamps do not advance the timeline; stop and start to begin a fresh timeline.
+  Submits a frame for processing. The frame is consumed synchronously — its pixels are copied before Send() returns — so you only need to keep `frame` and its backing memory valid for the duration of the call; nothing is retained afterward. (Callers passing borrowed plane pointers, e.g. an Android ImageProxy, rely on this.) Inspect the returned error: kNonMonotonicTimestamp and kTimestampGap reject only this frame, leave the session active, and do not invoke SetOnError. Rejected timestamps do not advance the timeline; stop and start to begin a fresh timeline. After a session ends by itself, Send() returns kInvalidState without calling SetOnError.
 
 ## FrameBuffer
 
@@ -365,7 +373,7 @@ For planar YUV formats (kNV12, kNV21): `data` points to the Y plane; the UV/VU p
 
 ## FrameTransform
 
-Spatial transform applied to each frame before it enters the graph.
+Spatial transform applied to each frame before it enters the graph. Frames must be horizontally mirrored when processed (selfie view: the subject's left side appears on the left of the image). The SDK does not detect or correct unmirrored frames; select kMirrorHorizontal for a source that delivers them.
 
 - `kNone             = 0`
 - `kRotate90CW       = 1`
@@ -413,7 +421,7 @@ Measurement-readiness status delivered via OnValidationStatusChangedFn.
 
 ## ValidationCode
 
-Measurement-readiness codes delivered via OnValidationStatusChangedFn.
+Measurement-readiness codes, delivered via OnValidationStatusChangedFn and in each MetricStatus's `validation`. kShouldersNotVisible, kHipsNotVisible and kKneesNotVisible appear only in MetricStatus, never on OnValidationStatusChangedFn, as do the failure reasons listed on MetricStatus::validation.
 
 - `kOk = 0`
 - `kNoFaceFound = 1`
@@ -431,6 +439,40 @@ Measurement-readiness codes delivered via OnValidationStatusChangedFn.
 - `kFaceTooHigh = 15`
 - `kFaceTooLow = 16`
 - `kFaceNotForward = 17`
+- `kShouldersNotVisible = 21`
+- `kHipsNotVisible = 22`
+- `kKneesNotVisible = 23`
+- `kFrameNotUpright = 24`
+- `kInsufficientValidInput = 25`
+- `kSignalQualityTooLow = 26`
+- `kResultBelowSupportedRange = 27`
+- `kResultAboveSupportedRange = 28`
+- `kCaptureTimedOut = 29`
+- `kProcessingError = 30`
+
+## MetricStatus
+
+One requested metric's status, delivered via OnMetricStatusChangedFn.
+
+### Properties
+
+- ```cpp
+  MetricType metric = MetricType::CHEST_BREATHING
+  ```
+
+- ```cpp
+  MetricState state = MetricState::kPreparing
+  ```
+
+- ```cpp
+  ValidationStatus validation
+  ```
+
+  In kNeedsAction, what the user must correct. In kFailed, why the metric failed (kInsufficientValidInput, kSignalQualityTooLow, kResultBelowSupportedRange, kResultAboveSupportedRange, kCaptureTimedOut or kProcessingError); a failed metric delivers no value. kOk otherwise.
+
+- ```cpp
+  std::optional<float> progress
+  ```
 
 ## SmartSpectraError
 
@@ -483,6 +525,8 @@ using OnValidationStatusChangedFn = std::function<void(const ValidationStatus& s
 
 ## OnMetricsFn
 
+Calls never overlap. BMI's value comes in a call of its own, timestamped at its result's frame, which can be earlier than the previous call's.
+
 ```cpp
 using OnMetricsFn = std::function<void(const Metrics& metrics, int64_t timestamp_us)>
 ```
@@ -517,6 +561,14 @@ Delivered asynchronously after RequestInsight() dispatches successfully and for 
 
 ```cpp
 using OnInsightFn = std::function<void(const Insight& insight)>
+```
+
+## OnMetricStatusChangedFn
+
+`changes` lists only metrics whose status changed; a run's first call lists every requested metric. Never carries a status from an earlier run. `timestamp_us` is the frame's.
+
+```cpp
+using OnMetricStatusChangedFn = std::function<void(const std::vector<MetricStatus>& changes, int64_t timestamp_us)>
 ```
 
 ## CameraSelection
@@ -651,3 +703,16 @@ Low-cardinality runtime labels for aggregate SDK telemetry. These describe where
 - ```cpp
   std::string device_model
   ```
+
+## MetricState
+
+What one requested metric needs from the user now, delivered via OnMetricStatusChangedFn. Open to new values: handle unknown states with a default branch.
+
+- `kPreparing     = 1`
+- `kMeasuring     = 2`
+- `kNeedsAction   = 3`
+- `kProcessing    = 4`
+- `kDone          = 5`
+- `kNotAuthorized = 6`
+- `kUnsupported   = 7`
+- `kFailed        = 8`

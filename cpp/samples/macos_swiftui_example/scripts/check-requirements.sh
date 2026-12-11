@@ -75,6 +75,9 @@ fi
 if [[ ! -f "$SDK_ROOT/lib/libsmartspectra.dylib" ]]; then
   fail "libsmartspectra.dylib not found under SDK root: $SDK_ROOT"
 fi
+if [[ ! -f "$SDK_ROOT/lib/libSmartSpectra_Protobuf_protobuf.a" ]]; then
+  fail "SDK protobuf runtime libSmartSpectra_Protobuf_protobuf.a not found under SDK root: $SDK_ROOT"
+fi
 if [[ ! -f "$SDK_ROOT/include/smartspectra/smartspectra.h" ]]; then
   fail "smartspectra.h not found under SDK root: $SDK_ROOT"
 fi

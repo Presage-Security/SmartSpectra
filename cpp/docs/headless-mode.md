@@ -66,6 +66,9 @@ sdk.Stop();
 
 ## Custom frame input
 
+Start with [Camera Guidance](camera-guidance.md) for capture settings, frame
+orientation and timing requirements.
+
 For custom frame input instead of the built-in camera:
 
 ```cpp
@@ -76,6 +79,33 @@ if (auto err = sdk.UseCustomInput().Build(handle); !err.ok()) {
 // Feed frames manually:
 // handle->Send(frame, timestamp_us);
 // timestamp_us must be strictly monotonic.
+```
+
+## Frame mirroring
+
+The SDK expects every frame in selfie view: horizontally mirrored, so the
+subject's left side appears on the left of the image. It does not detect or
+correct unmirrored frames; features that tell the subject's left from right
+depend on mirrored input.
+
+| Source | Frames the SDK receives |
+| --- | --- |
+| `UseCamera`, built-in macOS camera | Mirrored |
+| `UseCamera`, external (USB) macOS camera | Not mirrored yet |
+| `UseCamera` on Linux or Windows | Not mirrored yet |
+| `UseFile` | As recorded |
+| `UseCustomInput` | As submitted |
+
+For a source that is not mirrored, select `FrameTransform::kMirrorHorizontal`
+on its builder:
+
+```cpp
+if (auto err = sdk.UseFile("video.mp4")
+                   .SetFrameTransform(spectra::FrameTransform::kMirrorHorizontal)
+                   .Build();
+    !err.ok()) {
+    // Handle setup error: err.FullMessage()
+}
 ```
 
 ## Reading Metrics
@@ -104,9 +134,15 @@ metrics as they arrive, and exits when the file finishes — a non-zero exit
 code (or no metrics printed) means the run failed. Use a 30–60 second clip
 (well-lit, mostly still face) in a widely-supported container/codec such as
 MP4 (H.264). A clip of only a few seconds will not produce readings: pulse rate
-needs 12 seconds, breathing rate starts at roughly 10 seconds and is not
+may take approximately 12 seconds to appear, breathing rate starts at roughly 10 seconds and is not
 confident until 30, and HRV starts at roughly 30 seconds and is not confident
 until 60.
+
+Startup times vary by platform and capture conditions. The pulse model card
+uses approximately 10.6-second ECG reference windows for validation; this is not
+a time-to-first-reading guarantee. See
+[Model Cards and Limitations](../../docs/model-cards-and-limitations.md) for
+operating ranges and confidence interpretation.
 
 A provider-neutral CI step (GitHub Actions), after installing or building the
 SDK for your platform:
@@ -119,5 +155,6 @@ SDK for your platform:
       --input_video_path=./test-assets/face.mp4
 ```
 
-There is no offline mode — the CI runner needs network access to the
-SmartSpectra service to authenticate and run a measurement.
+These instructions use the standard online SDK distribution. The CI runner
+needs network access to the SmartSpectra service to authenticate and run a
+measurement.

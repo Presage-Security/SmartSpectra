@@ -105,6 +105,18 @@ class SmartSpectraSdk
   Every metrics emission, in order — lossless streaming. Prefer this over [metrics] for the per-sample traces; deliveries are buffered, so nothing is dropped under consumer main-thread congestion.
 
 - ```kotlin
+  public val metricStatuses: LiveData<Map<MetricType, MetricStatus>> = _metricStatuses
+  ```
+
+  The latest status of every requested metric (keep-latest): what each needs from the user now. Emptied by [start] and [reset]; a run's first update lists every requested metric. After [stop] each metric keeps its last status.
+
+- ```kotlin
+  public val metricStatusFlow: SharedFlow<List<MetricStatus>> = _metricStatusFlow.asSharedFlow()
+  ```
+
+  Every per-metric status change, in order: only the metrics whose status changed, or every requested metric in a run's first emission. Nothing is replayed, and a collector more than 512 emissions behind loses the oldest; [metricStatuses] keeps the latest status of each metric.
+
+- ```kotlin
   public val insight: LiveData<Insight?> = _insight
   ```
 
@@ -243,7 +255,7 @@ Submits a full YUV_420_888 image, applying its clockwise rotationDegrees metadat
 
 ## FrameTransform
 
-Spatial transform applied to every frame in a custom-input session.
+Spatial transform applied to every frame in a custom-input session. Frames must be horizontally mirrored when processed (selfie view: the subject's left side appears on the left of the image). The SDK does not detect or correct unmirrored frames: submit mirrored pixels, or select [MIRROR_HORIZONTAL].
 
 - `NONE`
 - `ROTATE_90_CW`
@@ -306,11 +318,48 @@ public data class ValidationStatus( val code: ValidationCode, val hint: String, 
 - `FACE_TOO_HIGH`
 - `FACE_TOO_LOW`
 - `FACE_NOT_FORWARD`
+- `SHOULDERS_NOT_VISIBLE`
+- `HIPS_NOT_VISIBLE`
+- `KNEES_NOT_VISIBLE`
+- `FRAME_NOT_UPRIGHT`
+- `INSUFFICIENT_VALID_INPUT`
+- `SIGNAL_QUALITY_TOO_LOW`
+- `RESULT_BELOW_SUPPORTED_RANGE`
+- `RESULT_ABOVE_SUPPORTED_RANGE`
+- `CAPTURE_TIMED_OUT`
+- `PROCESSING_ERROR`
+- `UNKNOWN`
 
 ### Properties
 
 - ```kotlin
   val wireValue: Int
+  ```
+
+## MetricStatus
+
+One requested metric's status: what it needs from the user now. Delivered on [SmartSpectraSdk.metricStatuses] and [SmartSpectraSdk.metricStatusFlow].
+
+```kotlin
+data class MetricStatus
+```
+
+### Properties
+
+- ```kotlin
+  val metric: MetricType
+  ```
+
+- ```kotlin
+  val state: MetricState
+  ```
+
+- ```kotlin
+  val validation: ValidationStatus
+  ```
+
+- ```kotlin
+  val progress: Float?
   ```
 
 ## SmartSpectraError
@@ -444,6 +493,26 @@ public data class CameraInfo( val id: String, val name: String? = null, val faci
 
 - ```kotlin
   val lensType: CameraLensType = CameraLensType.UNKNOWN
+  ```
+
+## MetricState
+
+What one requested metric needs from the user now. Open to new values: handle unknown states with an `else` branch.
+
+- `PREPARING`
+- `MEASURING`
+- `NEEDS_ACTION`
+- `PROCESSING`
+- `DONE`
+- `NOT_AUTHORIZED`
+- `UNSUPPORTED`
+- `FAILED`
+- `UNKNOWN`
+
+### Properties
+
+- ```kotlin
+  val wireValue: Int
   ```
 
 ## SmartSpectraTestingApi

@@ -45,9 +45,11 @@ brew install presage/smartspectra/smartspectra
 For the release-candidate channel, install `smartspectra-rc` instead:
 
 ```bash
-brew unlink smartspectra
 brew install presage/smartspectra/smartspectra-rc
 ```
+
+If the stable `smartspectra` formula is already installed, Homebrew asks you to
+unlink it first; see [Common manual mistakes](#common-manual-mistakes).
 
 ### Verify the install
 
@@ -148,11 +150,15 @@ To find your Team ID, open `Xcode > Settings > Accounts`, select your Apple ID
 and team, and read the `Team ID` value. From the terminal:
 
 ```bash
-security find-identity -v -p codesigning
+security find-certificate -a -c "Apple Development" -p |
+  awk '/BEGIN CERT/{c=""} {c=c $0 "\n"} /END CERT/{printf "%s", c | "openssl x509 -noout -subject -enddate"; close("openssl x509 -noout -subject -enddate")}'
 ```
 
-The 10-character ID in parentheses at the end of an `Apple Development`
-identity is your Team ID.
+Each Apple Development certificate prints a `subject` line and a `notAfter`
+expiry date. In the `subject`, the 10-character `OU` value is the Team ID and
+`O` is the team name. Use the `OU` of a certificate that has not expired, for
+the team you want to sign with. The ID in parentheses at the end of an
+identity name identifies you as a team member, not the team.
 
 Press **Run**. Enter your `SMARTSPECTRA_API_KEY` in the app and press **Start**.
 On first launch, allow camera access when macOS prompts.
@@ -377,7 +383,11 @@ to return to the stable channel:
 ```bash
 brew uninstall presage/smartspectra/smartspectra-rc
 brew install presage/smartspectra/smartspectra
+brew link presage/smartspectra/smartspectra
 ```
+
+`brew link` restores a stable install that was unlinked for the release
+candidate; if stable is already linked, it only prints a warning.
 
 ## Distributing an app that embeds the SDK (signing & notarization)
 
@@ -482,9 +492,10 @@ If the sample reports missing SDK files, run the diagnostic script:
 ./scripts/check-requirements.sh
 ```
 
-If required SDK files are missing, reinstall the formula you selected:
-`brew reinstall presage/smartspectra/smartspectra` for stable or
-`brew reinstall presage/smartspectra/smartspectra-rc` for release candidates.
+If required SDK files are missing, reinstall and link the formula you selected:
+`brew reinstall presage/smartspectra/smartspectra && brew link presage/smartspectra/smartspectra`
+for stable, or the same with `smartspectra-rc` for release candidates. A
+reinstall keeps an unlinked formula unlinked, so the `brew link` is needed.
 
 ### Metrics do not appear immediately
 

@@ -6,6 +6,7 @@
 
 // === standard library includes (if any) ===
 // === third-party includes (if any) ===
+#include <initializer_list>
 #include <utility>
 // === local includes (if any) ===
 #include "opencv_hud.hpp"
@@ -71,6 +72,7 @@ OpenCvHud::OpenCvHud(
         const int secondary_label_width = 70;
         const int trace_width = this->hud_area.width - OpenCvHud::indicator_width - OpenCvHud::label_width
                                 - secondary_indicator_width - secondary_label_width;
+        this->trace_width_ = trace_width;
 
         this->pulse_group = std::make_unique<MetricsGroup>(MetricsGroup::Create(
             this->hud_area.x, row_y(0), trace_width, single_trace_height,
@@ -161,6 +163,18 @@ void OpenCvHud::UpdateWithEdgeHrv(const ConfidenceSample& hrv) {
     this->pulse_group->secondary_rate = hrv;
     this->pulse_group->secondary_rate_is_high_confidence =
         is_edge_pulse_high_confidence(hrv.confidence);
+}
+
+void OpenCvHud::SetTimeWindow(int64_t window_us) {
+    for (auto* group : {pulse_group.get(), upper_breathing_group.get(), lower_breathing_group.get(), eda_group.get()}) {
+        if (group) group->trace_plotter.SetTimeWindow(window_us);
+    }
+}
+
+void OpenCvHud::SetNow(int64_t now_us) {
+    for (auto* group : {pulse_group.get(), upper_breathing_group.get(), lower_breathing_group.get(), eda_group.get()}) {
+        if (group) group->trace_plotter.SetNow(now_us);
+    }
 }
 
 bool OpenCvHud::Render(cv::Mat& image) {

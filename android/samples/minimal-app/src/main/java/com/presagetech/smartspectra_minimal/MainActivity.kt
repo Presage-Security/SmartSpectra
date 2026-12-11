@@ -15,23 +15,46 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.presagetech.smartspectra.CameraSelection
 import com.presagetech.smartspectra.CameraLensType
 import com.presagetech.smartspectra.CameraFacing
+import com.presagetech.smartspectra.MetricState
 import com.presagetech.smartspectra.SmartSpectraException
 import com.presagetech.smartspectra.SmartSpectraConfig
 import com.presagetech.smartspectra.ProcessingStatus
 import com.presagetech.smartspectra.SmartSpectraSdk
+import com.presagetech.smartspectra.ValidationCode
 import com.presagetech.smartspectra.ValidationStatus
+import com.presagetech.smartspectra.proto.MetricTypesProto.MetricType
+import com.presagetech.smartspectra.proto.MetricsProto.MeasurementWithConfidence
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 
+// BMI is sent once and metricsFlow does not replay it, so keep it outside the activity:
+// it survives rotation and arrives while the activity is stopped.
+class BmiViewModel : ViewModel() {
+    val bmi = MutableLiveData<MeasurementWithConfidence?>()
+
+    init {
+        viewModelScope.launch {
+            SmartSpectraSdk.shared.metricsFlow.collect { if (it.hasBmi()) bmi.value = it.bmi }
+        }
+    }
+}
+
 class MainActivity : AppCompatActivity() {
     private val sdk by lazy { SmartSpectraSdk.shared }
+    private val bmiModel by lazy { ViewModelProvider(this)[BmiViewModel::class.java] }
 
     // Set your API key from https://physiology.presagetech.com/auth/login
     private var apiKey = "YOUR_API_KEY"
@@ -44,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edaLabel: TextView
     private lateinit var edaGraphView: SignalGraphView
     private lateinit var validationLabel: TextView
+    private lateinit var metricStatusLabel: TextView
+    private lateinit var bmiSwitch: MaterialSwitch
     private lateinit var statusLabel: TextView
     private lateinit var toggleButton: MaterialButton
     private lateinit var cameraButton: MaterialButton
@@ -89,6 +114,8 @@ class MainActivity : AppCompatActivity() {
         edaLabel = findViewById(R.id.eda_label)
         edaGraphView = findViewById(R.id.eda_graph_view)
         validationLabel = findViewById(R.id.validation_label)
+        metricStatusLabel = findViewById(R.id.metric_status_label)
+        bmiSwitch = findViewById(R.id.bmi_switch)
         statusLabel = findViewById(R.id.status_label)
         toggleButton = findViewById(R.id.toggle_button)
         cameraButton = findViewById(R.id.camera_button)
@@ -98,6 +125,11 @@ class MainActivity : AppCompatActivity() {
         toggleButton.setOnClickListener { toggleProcessing() }
         cameraButton.setOnClickListener { showCameraPicker() }
         insightButton.setOnClickListener { requestInsight() }
+        // BMI is opt-in; the requested metrics apply at the next start.
+        bmiSwitch.setOnCheckedChangeListener { _, checked ->
+            val others = sdk.config.requestedMetrics.orEmpty() - MetricType.BMI
+            sdk.config.requestedMetrics = if (checked) others + MetricType.BMI else others
+        }
 
         bindSdk()
         renderInitialState()
@@ -194,6 +226,9 @@ class MainActivity : AppCompatActivity() {
                 statusLabel.text = getString(R.string.status_error, error.message)
             }
         }
+        // The SDK keeps the latest status per requested metric and clears it on start and reset.
+        sdk.metricStatuses.observe(this) { renderMetricStatuses() }
+        bmiModel.bmi.observe(this) { renderMetricStatuses() }
         sdk.metrics.observe(this) { metrics ->
             if (metrics == null) return@observe
 
@@ -260,6 +295,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // One line per metric: state, progress when known, then the hint, why it failed, or BMI's value.
+    private fun renderMetricStatuses() {
+        val statuses = sdk.metricStatuses.value.orEmpty()
+        metricStatusLabel.isVisible = statuses.isNotEmpty()
+        metricStatusLabel.text = statuses.values.sortedBy { it.metric.number }.joinToString("\n") { status ->
+            buildString {
+                append(status.metric.name).append(": ").append(status.state.name)
+                status.progress?.let { append(' ').append((it * 100).roundToInt()).append('%') }
+                val detail = when (status.state) {
+                    MetricState.NEEDS_ACTION -> status.validation.hint
+                    MetricState.FAILED -> failureReason(status.validation.code)?.let(::getString)
+                    MetricState.DONE -> bmiModel.bmi.value?.takeIf { status.metric == MetricType.BMI }?.let {
+                        // A whole number with its confidence; `value` keeps one decimal.
+                        getString(R.string.bmi_value_format, it.value.roundToInt(), it.confidence.roundToInt())
+                    }
+                    else -> null
+                }
+                if (!detail.isNullOrBlank()) append(" – ").append(detail)
+            }
+        }
+    }
+
+    private fun failureReason(code: ValidationCode): Int? = when (code) {
+        ValidationCode.INSUFFICIENT_VALID_INPUT -> R.string.failed_insufficient_input
+        ValidationCode.SIGNAL_QUALITY_TOO_LOW -> R.string.failed_signal_quality
+        ValidationCode.RESULT_BELOW_SUPPORTED_RANGE -> R.string.failed_below_range
+        ValidationCode.RESULT_ABOVE_SUPPORTED_RANGE -> R.string.failed_above_range
+        ValidationCode.CAPTURE_TIMED_OUT -> R.string.failed_timed_out
+        ValidationCode.PROCESSING_ERROR -> R.string.failed_processing_error
+        else -> null
+    }
+
     private fun renderInitialState() {
         resetMeasurementUi()
         statusLabel.text = getString(R.string.status_idle)
@@ -283,6 +350,7 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             resetMeasurementUi()
+            bmiModel.bmi.value = null
             runCatching { sdk.start() }
                 .onFailure {
                     statusLabel.text = getString(
@@ -309,6 +377,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateProcessingStatus(status: ProcessingStatus?) {
         latestProcessingStatus = status
         cameraButton.isEnabled = canSelectCamera(status) && cameraDiscovery?.isActive != true
+        bmiSwitch.isEnabled = status == null || canSelectCamera(status)
         if (status != ProcessingStatus.IDLE) cameraDialog?.dismiss()
         updateValidationHint()
         when (status) {

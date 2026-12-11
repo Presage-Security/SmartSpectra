@@ -29,7 +29,7 @@ The `.deb` produced by this example:
 ```bash
 # 1. Extract a SmartSpectra Linux SDK release tarball
 #    Use the codename-qualified asset name:
-#    - Ubuntu 22.04 / Mint 21 / Debian 11+: linux-jammy-amd64
+#    - Ubuntu 22.04 / Mint 21: linux-jammy-amd64
 #    - Ubuntu 24.04 / Mint 22: linux-noble-amd64
 mkdir -p /tmp/sdk
 tar -xzf smartspectra-sdk-<version>-linux-<codename>-amd64.tar.gz -C /tmp/sdk
@@ -58,8 +58,10 @@ debian-app-example \
     --output_json=/tmp/metrics.json
 ```
 
-The binary writes a JSON document containing the final SmartSpectra metrics
-(including `pulse.rate` and `breathing.rate`) to `--output_json`.
+The binary writes a JSON document containing the accumulated SmartSpectra metrics
+(including `cardio.pulseRate` and `breathing.rate`) to `--output_json` after the
+recording ends. It retains samples for the whole recording, so memory use grows
+with clip length.
 
 ### No-argument launch
 
@@ -92,11 +94,15 @@ picked up; re-running `sudo ldconfig` after install resolves that.
 
 The SDK ships per-codename tarballs (`linux-jammy-*`, `linux-noble-*`). This
 example emits per-codename `.deb` revision suffixes (`jammy1`, `noble1`), so
-a `.deb` built against a jammy SDK installs on Ubuntu 22.04 / Mint 21 /
-Debian 11+, and a `.deb` built against a noble SDK installs on Ubuntu 24.04 /
+a `.deb` built against a jammy SDK installs on Ubuntu 22.04 / Mint 21,
+and a `.deb` built against a noble SDK installs on Ubuntu 24.04 /
 Mint 22. Cross-codename install (jammy `.deb` on noble host or vice versa) is
 not supported — the bundled `libsmartspectra.so` is per-codename and the
 Depends versions differ.
+
+These instructions cover the validated Ubuntu redistribution paths. For
+Debian 13, use the dedicated [Debian installation guide](../../docs/linux/debian-13.md);
+the Ubuntu tarballs do not establish support for Debian 11 or 12.
 
 ## License
 

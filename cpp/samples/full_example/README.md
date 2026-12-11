@@ -9,6 +9,8 @@ The full example shows how to:
 - Set up continuous monitoring from a camera or video file
 - Display real-time vitals data overlaid on the video stream
 - Plot physiological data in real-time using OpenCV
+- Show each requested metric's status (measuring, needs action, processing, done, failed, not authorized, unsupported) and progress from `SetOnMetricStatusChanged`
+- Measure body-mass index (BMI) once per session and show it as a whole number with its confidence, for example "27 kg/m^2 (confidence 57/100)"
 
 ## Key Features
 
@@ -30,6 +32,10 @@ cmake --build build --target full_example
 
 # Select an exact ID from the listing
 ./build/samples/full_example/full_example --camera_id="ID" --api_key=YOUR_API_KEY_HERE
+
+# Measure BMI on its own: sit still with your head, shoulders and waist in view. The session
+# ends by itself once BMI is done, failed or unsupported.
+./build/samples/full_example/full_example --camera_device_index=0 --requested_metrics=bmi --api_key=YOUR_API_KEY_HERE
 
 # Run with video file input
 ./build/samples/full_example/full_example --input_video_path=/path/to/video.mp4 --api_key=YOUR_API_KEY_HERE
@@ -72,7 +78,7 @@ The example demonstrates:
 
 1. **Settings Configuration** - Sets up continuous measurement and requested metrics
 2. **SmartSpectra Setup** - Configures `SmartSpectraConfig` and the input source
-3. **Callback Registration** - Sets up handlers for metrics, validation, and video output
+3. **Callback Registration** - Sets up handlers for metrics, validation, per-metric status, and video output
 4. **Real-time Processing** - Continuous measurement with live feedback
 5. **Visualization** - HUD overlay with physiological data and trends
 

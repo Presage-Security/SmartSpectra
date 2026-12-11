@@ -96,7 +96,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.camera:camera-view:1.6.0")
 
-    implementation("com.presagetech:smartspectra:3.6.0-rc.1-SNAPSHOT")
+    implementation("com.presagetech:smartspectra:3.6.0-rc.2-SNAPSHOT")
 }
 ```
 
@@ -780,11 +780,15 @@ Cards appear immediately but fill in on their own schedules:
 
 | Card | First value | Confident value |
 | --- | --- | --- |
-| Pulse rate | ~12 s | ~12 s (12-second average) |
+| Pulse rate | ~12 s | ~12 s (approximate) |
 | Breathing rate | ~10 s | ~30 s (confidence is 0 before) |
 | HRV | ~30 s | ~60 s (confidence is 0 before) |
 
-See [Model cards and limitations](../../docs/model-cards-and-limitations.md).
+These times are approximate and depend on the device and capture conditions.
+The pulse model card uses approximately 10.6-second ECG reference windows for
+validation; that is distinct from time to first reading. See
+[Model Cards and Limitations](../../docs/model-cards-and-limitations.md) for
+operating ranges and how to interpret confidence.
 
 ## Expected OAuth check
 

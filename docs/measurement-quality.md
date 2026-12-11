@@ -9,7 +9,7 @@ SmartSpectra estimates pulse, breathing, and related vitals from subtle, per-fra
 the camera image: small color shifts in skin caused by blood volume pulse, and small movements
 of the chest and abdomen caused by breathing. Because the signal itself is subtle, capture
 conditions matter as much as the model — a well-lit, stable, centered shot with an unobstructed
-face (and chest, for breathing) will consistently produce high-confidence results, while poor
+face (and chest, for breathing) supports reliable measurements, while poor
 lighting, motion, or framing will not.
 
 This page is the practical setup guide: what to tell your users, what the SDK tells you back in
@@ -92,7 +92,7 @@ requested.
   on the SDK to catch every case.
 - Avoid talking during a breathing measurement; speech changes chest/abdomen motion in ways that
   don't reflect the breathing signal.
-- Avoid chewing gum during pulse, HRV, or blood-pressure-waveform measurement.
+- Avoid chewing gum during pulse, HRV, or relative arterial pressure waveform measurement.
 
 ### Clothing (breathing)
 
@@ -113,16 +113,20 @@ two things can undermine it:
 
 ## Confidence and warm-up time
 
-Every rate-based metric ships with a `confidence` value (0–100) and a `stable` flag alongside the
-value itself — treat both as part of the reading, not just the number:
+Pulse rate, breathing rate, and HRV include a `confidence` value (0–100) and a
+`stable` flag. Treat these as part of the reading, not just the measured value:
 
-- **Confidence starts at 0** and only becomes meaningful once the metric's analysis window has
-  filled: 30 seconds for breathing rate and the breathing waveforms, 60 seconds for HRV, 12
-  seconds for pulse rate. Don't surface or act on a reading before its window has elapsed —
-  early "0 confidence" samples are expected, not a bug.
-- **`stable`** indicates whether the underlying detection (face, landmarks, etc.) is currently
-  reliable frame-to-frame. Treat `stable: false` the same way you'd treat a validation warning:
-  something in the capture (framing, motion, lighting) is currently degraded.
+- Allow approximately **12 seconds** for initial pulse readings. Breathing rate
+  uses a **30-second** window and HRV a **60-second** window; their confidence is
+  0 until the respective window is available. Timing varies with the platform
+  and capture conditions, so elapsed time alone does not establish quality.
+- For these metrics, `stable` is a confidence threshold: **40** for pulse rate,
+  **45** for breathing rate, and **50** for HRV. It is not a landmark-detection
+  verdict or a guarantee of a particular measurement error. Check the metric's
+  `stable` flag and the live validation feedback before presenting a reading.
+- The relative arterial pressure waveform has confidence and uses the pulse
+  threshold (**40**). Upper and lower breathing waveforms have no numeric
+  confidence field; their `stable` flag follows the breathing-rate verdict.
 
 See [Data Types](data-types.md) for the full payload schema.
 
@@ -149,6 +153,7 @@ bad. Surface the `hint` text directly to end users; it's designed to be shown as
 | `FACE_TOO_HIGH` | Face is too high in the frame (off-center vertically). | Move down, or tilt the camera up. |
 | `FACE_TOO_LOW` | Face is too low in the frame (off-center vertically). | Move up, or tilt the camera down. |
 | `FACE_NOT_FORWARD` | Face has turned or tilted too far away from the camera. | Face the camera. |
+| `FRAME_NOT_UPRIGHT` | The person appears sideways or upside down: the frames are rotated. With the SDK camera, the device is held at a different orientation than the app's interface; with custom input, deliver frames upright. | Turn the camera so you appear upright. |
 
 This is the same enum across platforms — Swift's `ValidationCode`, Kotlin's `ValidationCode`,
 C++'s `spectra::ValidationCode`, and the Node client's `ValidationCodeValue` all carry the same

@@ -71,8 +71,15 @@ void RenderTimeSeries(const std::vector<cv::Point2i>& points, cv::Mat& image, co
  * @param new_values the sample range with updated values.
  */
 void OpenCvTracePlotter::TrimBuffer(bool adjust_overlap_cursor) {
-    if (this->buffer.size() > this->max_points) {
-        int deleted_point_count = this->buffer.size() - this->max_points;
+    std::size_t excess = this->buffer.size() > this->max_points ? this->buffer.size() - this->max_points : 0;
+    // On a time axis, samples older than the window are dropped whatever their count.
+    if (this->window_us > 0 && this->now_us > 0) {
+        while (excess < this->buffer.size() && this->buffer[excess].timestamp < this->now_us - this->window_us) {
+            ++excess;
+        }
+    }
+    if (excess > 0) {
+        int deleted_point_count = static_cast<int>(excess);
         this->buffer.erase(this->buffer.begin(), this->buffer.begin() + deleted_point_count);
         if (adjust_overlap_cursor) {
             this->last_overlap_area_start = std::max(0, this->last_overlap_area_start - deleted_point_count);
@@ -112,6 +119,10 @@ void OpenCvTracePlotter::UpdateTraceWithSampleRange(
 OpenCvTracePlotter::OpenCvTracePlotter(int x, int y, int width, int height, int max_points)
     : plot_area(x, y, width, height), max_points(max_points) {}
 
+void OpenCvTracePlotter::SetTimeWindow(int64_t window) { this->window_us = window; }
+
+void OpenCvTracePlotter::SetNow(int64_t now) { this->now_us = std::max(this->now_us, now); }
+
 
 template<typename TMeasurement, typename TFunction>
 void ApplyToMeasurements(
@@ -146,14 +157,16 @@ float GetMinValue(const std::vector<TMeasurement>& measurements) {
 template<typename TMeasurement>
 std::vector<cv::Point2i> ComputeRenderableTimeSeries(
     const std::vector<TMeasurement>& trace_measurements,
-    float value_scale_factor = 1.0, float time_scale_factor = 1.0, float y_offset = 0.0
+    float value_scale_factor = 1.0, float time_scale_factor = 1.0, float y_offset = 0.0,
+    int64_t min_time = 0, int64_t time_range = 0
 ) {
     float min_value = GetMinValue(trace_measurements);
     float max_value = GetMaxValue(trace_measurements);
     float value_range = max_value - min_value;
-    int64_t min_time = trace_measurements[0].timestamp;
-    int64_t max_time = trace_measurements[trace_measurements.size() - 1].timestamp;
-    int64_t time_range = max_time - min_time;
+    if (time_range <= 0) {  // fit the samples' own span
+        min_time = trace_measurements[0].timestamp;
+        time_range = trace_measurements[trace_measurements.size() - 1].timestamp - min_time;
+    }
 
     std::vector<cv::Point2i> canvas_points;
     for (const TMeasurement& measurement: trace_measurements) {
@@ -182,7 +195,21 @@ bool OpenCvTracePlotter::Render(cv::Mat& image, const cv::Scalar& color) {
     // Margins to avoid clipping
     const float trace_width = static_cast<float>(this->plot_area.width) - 1.f;
 
-    if (this->buffer.size() >= 2) {
+    if (this->window_us > 0 && this->now_us > 0) {
+        // The window up to now; a trace that arrives late ends short of the right edge.
+        const int64_t start = this->now_us - this->window_us;
+        std::vector<TraceSample> visible;
+        for (const TraceSample& sample : this->buffer) {
+            if (sample.timestamp >= start && sample.timestamp <= this->now_us) visible.push_back(sample);
+        }
+        if (visible.size() >= 2) {
+            auto points = ComputeRenderableTimeSeries(visible, static_cast<float>(this->plot_area.height),
+                                                      trace_width, static_cast<float>(this->plot_area.y), start,
+                                                      this->window_us);
+            for (auto& point : points) point.x += this->plot_area.x;
+            RenderTimeSeries(points, image, color, 1);
+        }
+    } else if (this->buffer.size() >= 2) {
         auto points =
             ComputeRenderableTimeSeries(
                 this->buffer,

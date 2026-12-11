@@ -97,8 +97,12 @@ Supply your own short clip — around 30–60 seconds of a well-lit, mostly stil
 face, framed like a real measurement (long enough for rates to compute; a few
 seconds isn't) — and keep it in your repo's test assets. Use
 a widely-supported container/codec such as MP4 (H.264); the SDK decodes it
-automatically. See the [metrics guide](metrics.md) for which metrics to request
-and how to read the decoded payloads.
+automatically. The SDK expects horizontally mirrored (selfie-view) frames and
+does not correct unmirrored ones: if the clip is not mirrored, pass
+`{ frameTransform: FrameTransform.kMirrorHorizontal }` to `useFile()` (see
+[`FrameTransform`](api-reference.md#frametransform)). See the
+[metrics guide](metrics.md) for which metrics to request and how to read the
+decoded payloads.
 
 ## A CI pipeline, in general terms
 
@@ -135,8 +139,9 @@ jobs:
 
 ## Limitations
 
-- **No offline mode.** The measurement authenticates against the
-  SmartSpectra service, so the CI runner needs network access.
+- **Network access.** These instructions use the standard online SDK
+  distribution, which authenticates against the SmartSpectra service. The
+  CI runner needs network access.
 - **Linux runners need glibc 2.35+** (Ubuntu 22.04+, Debian 12+); the native
   runtime is built on Ubuntu 22.04. `ubuntu-latest` qualifies.
 - **Smoke, not accuracy.** A recorded-clip run confirms the integration and

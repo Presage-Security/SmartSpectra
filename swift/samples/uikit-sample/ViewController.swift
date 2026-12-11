@@ -31,6 +31,11 @@ class ViewController: UIViewController {
     private let sdk = SmartSpectraSDK.shared
     private let gradientLayer = CAGradientLayer()
     private var cameraTask: Task<Void, Never>?
+    private let metricStripLabel = UILabel()
+    private let bmiValueLabel = UILabel()
+    private let bmiSwitch = UISwitch()
+    // BMI's one estimate (kg/m² and confidence), kept from the metrics packet that carries it.
+    private var bmi: MeasurementWithConfidence?
     private var cameraAlert: UIAlertController?
 
     private var portraitConstraints: [NSLayoutConstraint] = []
@@ -63,6 +68,7 @@ class ViewController: UIViewController {
         validationLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
         validationLabel.layer.cornerRadius = 12
         validationLabel.clipsToBounds = true
+        validationLabel.numberOfLines = 2
 
         // Heart rate
         heartRateLabel.textColor = coralColor
@@ -78,9 +84,38 @@ class ViewController: UIViewController {
         previewImageView.translatesAutoresizingMaskIntoConstraints = false
         bottomPanel.translatesAutoresizingMaskIntoConstraints = false
 
+        setupMetricStatusViews()
         setupLayoutConstraints()
         applyLayout(for: view.bounds.size)
         bindSDK()
+    }
+
+    // Adds the BMI value line, the per-metric status strip and the BMI switch above the status label.
+    private func setupMetricStatusViews() {
+        // One fixed-height line: its text changes in place without moving the panel.
+        bmiValueLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        bmiValueLabel.textColor = .white
+        bmiValueLabel.numberOfLines = 1
+        bmiValueLabel.lineBreakMode = .byTruncatingTail
+        bmiValueLabel.isHidden = true
+        metricStripLabel.numberOfLines = 0
+        metricStripLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        metricStripLabel.textColor = UIColor.white.withAlphaComponent(0.7)
+        metricStripLabel.isHidden = true
+
+        let bmiLabel = UILabel()
+        bmiLabel.text = "Request BMI"
+        bmiLabel.font = .systemFont(ofSize: 13)
+        bmiLabel.textColor = UIColor.white.withAlphaComponent(0.7)
+        bmiSwitch.addTarget(self, action: #selector(bmiSwitchChanged), for: .valueChanged)
+        let bmiRow = UIStackView(arrangedSubviews: [bmiLabel, bmiSwitch])
+        bmiRow.spacing = 8
+
+        guard let stack = statusLabel.superview as? UIStackView,
+              let index = stack.arrangedSubviews.firstIndex(of: statusLabel) else { return }
+        stack.insertArrangedSubview(bmiValueLabel, at: index)
+        stack.insertArrangedSubview(metricStripLabel, at: index + 1)
+        stack.insertArrangedSubview(bmiRow, at: index + 2)
     }
 
     // MARK: - Adaptive Layout
@@ -182,12 +217,14 @@ class ViewController: UIViewController {
     }
 
     private func bindSDK() {
+        sdk.onMetricStatusChanged = { [weak self] _ in
+            self?.updateMetricStatuses()
+        }
         observeSDK(\.imageOutput) { [weak self] image in
             self?.previewImageView.image = image
         }
-        observeSDK(\.validationStatus) { [weak self] status in
-            self?.validationLabel.text = status?.hint
-            self?.validationLabel.isHidden = (status?.hint ?? "").isEmpty
+        observeSDK(\.validationStatus) { [weak self] _ in
+            self?.updateGuidance()
         }
         observeSDK(\.processingStatus) { [weak self] status in
             self?.updateStatus(status)
@@ -219,6 +256,7 @@ class ViewController: UIViewController {
     // MARK: - Metrics
 
     private func updateMetrics(_ metrics: Metrics) {
+        if captureBmi() { updateMetricStatuses() }
         if let latest = metrics.cardio.pulseRate.last {
             let value = "\(Int(latest.value))"
             let unit = " bpm"
@@ -257,11 +295,157 @@ class ViewController: UIViewController {
         edaGraphView.append(contentsOf: metrics.eda.trace.map(\.value))
     }
 
+    // MARK: - Per-Metric Status
+
+    private var sortedMetricStatuses: [MetricStatus] {
+        sdk.metricStatuses.values.sorted { $0.metric.rawValue < $1.metric.rawValue }
+    }
+
+    // Captures BMI once it arrives in `sdk.metrics`. Returns true when the value was captured now.
+    private func captureBmi() -> Bool {
+        guard bmi == nil, let metrics = sdk.metrics, metrics.hasBmi else { return false }
+        bmi = metrics.bmi
+        return true
+    }
+
+    private func updateMetricStatuses() {
+        _ = captureBmi()
+        // One token per metric, e.g. "● Pulse   ⚠ Chest"; hints go to the guidance line.
+        // BMI has its own line below.
+        let tokens = sortedMetricStatuses.filter { $0.metric != .bmi }.map { status in
+            var token = "\(Self.marker(for: status.state))\u{00A0}\(Self.shortName(for: status.metric))"
+            if let progress = status.progress { token += "\u{00A0}\(Int(progress * 100))%" }
+            return token
+        }
+        metricStripLabel.text = tokens.joined(separator: "   ")
+        metricStripLabel.isHidden = tokens.isEmpty
+
+        // The BMI line's visibility is set at Start; here only its text follows BMI's state.
+        if let status = sdk.metricStatuses[.bmi], let text = bmiLineText(for: status) {
+            bmiValueLabel.text = text
+        }
+        updateGuidance()
+    }
+
+    // nil keeps the current text (an unknown state, or DONE before the value is read).
+    private func bmiLineText(for status: MetricStatus) -> String? {
+        let percent = status.progress.map { " \(Int($0 * 100))%" } ?? ""
+        switch status.state {
+        case .preparing, .measuring, .needsAction:
+            return "BMI  measuring…" + percent
+        case .processing:
+            return "BMI  processing…" + percent
+        case .done:
+            guard let bmi else { return nil }
+            // A whole number with its confidence; `value` keeps one decimal.
+            return String(format: "BMI  %.0f kg/m² (confidence %.0f/100)", bmi.value, bmi.confidence)
+        case .failed:
+            return "BMI  failed" + (Self.failureReason(status.validation.code).map { " · \($0)" } ?? "")
+        case .unsupported, .notAuthorized:
+            return "BMI  not available"
+        default:
+            return nil
+        }
+    }
+
+    // Shown for the whole session when BMI is requested, so the panel never shifts mid-session.
+    private func resetBmiLine(text: String = "BMI  –") {
+        bmiValueLabel.text = text
+        bmiValueLabel.isHidden = !(sdk.config.requestedMetrics ?? []).contains(.bmi)
+    }
+
+    // Drops the last run's status strip, BMI value and hints, after a reset or a failed Start.
+    private func clearMetricStatusViews() {
+        bmi = nil
+        metricStripLabel.text = nil
+        metricStripLabel.isHidden = true
+        resetBmiLine()
+        updateGuidance()
+    }
+
+    // The global hint, then up to one metric hint it does not already cover. Why a metric
+    // failed is not guidance; BMI's line shows it.
+    private func updateGuidance() {
+        var lines: [String] = []
+        var seen = Set<String>()
+        if let hint = sdk.validationStatus?.hint, !hint.isEmpty {
+            lines.append(hint)
+            seen.insert(hint)
+        }
+        // The SDK keeps each metric's last status after Stop; its hints are for a live run only.
+        let live = sdk.processingStatus == .starting || sdk.processingStatus == .running
+        for status in sortedMetricStatuses where live && status.state == .needsAction {
+            let hint = status.validation.hint
+            guard !hint.isEmpty, seen.insert(hint).inserted else { continue }
+            lines.append("\(Self.shortName(for: status.metric)): \(hint)")
+        }
+        let shown = lines.prefix(2)
+        validationLabel.text = shown.joined(separator: "\n")
+        validationLabel.isHidden = shown.isEmpty
+    }
+
+    private static func marker(for state: MetricState) -> String {
+        switch state {
+        case .preparing: "…"
+        case .measuring: "●"
+        case .needsAction: "⚠"
+        case .processing: "⟳"
+        case .done: "✓"
+        case .failed: "✕"
+        case .notAuthorized: "🔒"
+        case .unsupported: "–"
+        default: "?"
+        }
+    }
+
+    private static func failureReason(_ code: ValidationCode) -> String? {
+        switch code {
+        case .insufficientValidInput: "not enough usable input"
+        case .signalQualityTooLow: "signal quality too low"
+        case .resultBelowSupportedRange: "below the supported range"
+        case .resultAboveSupportedRange: "above the supported range"
+        case .captureTimedOut: "timed out"
+        case .processingError: "processing error"
+        default: nil
+        }
+    }
+
+    private static func shortName(for metric: MetricType) -> String {
+        switch metric {
+        case .chestBreathing: "Chest"
+        case .abdomenBreathing: "Abdomen"
+        case .breathingRate: "Breathing"
+        case .glutesMicromotion: "Glutes"
+        case .kneesMicromotion: "Knees"
+        case .edaTrace: "EDA"
+        case .faceLandmarks: "Face"
+        case .blinking: "Blinks"
+        case .talking: "Talking"
+        case .expressions: "Expressions"
+        case .pulseRate: "Pulse"
+        case .arterialPressureTrace: "Pressure"
+        case .hrv: "HRV"
+        case .bmi: "BMI"
+        default: "\(metric)"
+        }
+    }
+
+    // BMI is opt-in; the requested metrics apply at the next start.
+    @objc private func bmiSwitchChanged() {
+        var metrics = sdk.config.requestedMetrics ?? SmartSpectraConfig.breathingMetrics
+        metrics.removeAll { $0 == .bmi }
+        if bmiSwitch.isOn { metrics.append(.bmi) }
+        sdk.config.requestedMetrics = metrics
+        resetBmiLine()
+    }
+
     // MARK: - Status
 
     private func updateStatus(_ status: ProcessingStatus) {
         cameraButton.isEnabled = (status == .idle || status == .error) && cameraTask == nil
+        bmiSwitch.isEnabled = status == .idle || status == .error
         if status != .idle { cameraAlert?.dismiss(animated: true) }
+        updateGuidance()
         switch status {
         case .idle:
             statusLabel.text = sdk.error.map { "Error: \(Self.userFacingMessage(for: $0))" } ?? "Idle"
@@ -310,7 +494,11 @@ class ViewController: UIViewController {
                 cameraButton.isEnabled = sdk.processingStatus == .idle || sdk.processingStatus == .error
             }
             do {
-                if sdk.processingStatus == .error { try await sdk.reset() }
+                if sdk.processingStatus == .error {
+                    try await sdk.reset()
+                    // reset() clears the SDK's statuses without calling onMetricStatusChanged.
+                    clearMetricStatusViews()
+                }
                 try Task.checkCancellation()
                 let cameras = try SmartSpectraSDK.availableCameras()
                 guard sdk.processingStatus == .idle else { return }
@@ -401,7 +589,14 @@ class ViewController: UIViewController {
                     breathingGraphView.reset()
                     bloodPressureGraphView.reset()
                     edaGraphView.reset()
-                    try await sdk.start()
+                    clearMetricStatusViews()
+                    resetBmiLine(text: "BMI  measuring…")
+                    do {
+                        try await sdk.start()
+                    } catch {
+                        clearMetricStatusViews()
+                        throw error
+                    }
                 }
             } catch {
                 statusLabel.text = "Error: \(Self.userFacingMessage(for: error))"

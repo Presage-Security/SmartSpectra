@@ -10,16 +10,19 @@ sidebarTitle: Configuring Metrics
 
 By default, C++ measurements request the breathing metric set. Add pulse rate when your app needs a basic cardio value.
 
+For charts and numeric displays, see [Plotting Metrics](plotting-metrics.md).
+
 ## Metric Availability
 
 The breathing bundle and the default request contain chest breathing, abdomen
-breathing, and breathing rate. The five metrics below are **Unavailable**: the
-SDK does not produce them, requesting any of them makes `Start()` fail with
+breathing, and breathing rate. The five metrics marked **Unavailable** below are
+not produced by the SDK: requesting any of them makes `Start()` fail with
 `SmartSpectraErrorCode::kConfigurationFailed`, and the SDK log names the
 rejected metrics. Remove them from `requested_metrics`.
 
 | Metric | Request value | Availability |
 | --- | --- | --- |
+| Body-mass index | `BMI` | Requested explicitly; in no bundle. See [BMI](#bmi) |
 | Breathing amplitude | `BREATHING_AMPLITUDE` | Unavailable |
 | Apnea detection | `APNEA` | Unavailable |
 | Respiratory line length | `RESPIRATORY_LINE_LENGTH` | Unavailable |
@@ -76,8 +79,8 @@ config.api_key = "YOUR_API_KEY";
 config.requested_metrics = spectra::SmartSpectraConfig::BreathingMetrics();
 config.AddMetrics(spectra::SmartSpectraConfig::CardioMetrics());
 
-spectra::SmartSpectra spectra(config);
-spectra.SetOnMetrics([](const spectra::Metrics& metrics, int64_t) {
+spectra::SmartSpectra sdk(config);
+sdk.SetOnMetrics([](const spectra::Metrics& metrics, int64_t) {
     if (metrics.has_breathing() && metrics.breathing().rate_size() > 0) {
         const auto& rate = metrics.breathing().rate(metrics.breathing().rate_size() - 1);
         LOG(INFO) << "Breathing rate: " << rate.value();
@@ -132,7 +135,7 @@ Recommended UI handling:
 
 std::optional<float> last_pulse_rate;
 
-spectra.SetOnMetrics([&last_pulse_rate](const presage::smartspectra::Metrics& metrics, int64_t) {
+sdk.SetOnMetrics([&last_pulse_rate](const presage::smartspectra::Metrics& metrics, int64_t) {
     if (metrics.has_cardio() && metrics.cardio().pulse_rate_size() > 0) {
         const auto& pulse = metrics.cardio().pulse_rate(metrics.cardio().pulse_rate_size() - 1);
         if (pulse.timestamp() > 0) {
@@ -144,6 +147,27 @@ spectra.SetOnMetrics([&last_pulse_rate](const presage::smartspectra::Metrics& me
     }
 });
 ```
+
+## BMI
+
+`MetricType::BMI` (`"bmi"` by name) gives one body-mass index estimate per session from a
+seated capture. It is never requested by default.
+
+```cpp
+config.requested_metrics = {MetricType::BMI};
+```
+
+The result arrives once on `SetOnMetrics` as `Metrics.bmi`: `value` in kg/m², rounded to
+one decimal, and `confidence` (0–100), the chance in percent that the true BMI is within
+1.8 kg/m² of `value`. Show it as a whole number with its confidence, for example
+"Estimated BMI: 27 (confidence 57/100)". An estimate below 16, or 35 or above, fails
+instead. Follow BMI's progress, and learn why it has no value, with
+`SetOnMetricStatusChanged`; a session that requests BMI alone, or BMI next to metrics the
+plan denies, ends by itself once BMI is final. `Stop()` and `Reset()` wait for an estimate
+already being computed; `Stop()` delivers its result, `Reset()` discards it.
+
+See [Per-Metric Status](../../docs/per-metric-status.md) for the states, failure reasons
+and session rules.
 
 ## Advanced
 
@@ -166,7 +190,7 @@ config.AddMetrics({
 Read the advanced fields from the same metrics callback:
 
 ```cpp
-spectra.SetOnMetrics([](const presage::smartspectra::Metrics& metrics, int64_t) {
+sdk.SetOnMetrics([](const presage::smartspectra::Metrics& metrics, int64_t) {
     if (metrics.has_cardio() && metrics.cardio().arterial_pressure_trace_size() > 0) {
         const auto& pressure = metrics.cardio().arterial_pressure_trace(
             metrics.cardio().arterial_pressure_trace_size() - 1);

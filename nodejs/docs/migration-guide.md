@@ -6,6 +6,66 @@ sidebarTitle: Migration Guide
 
 # SmartSpectra Node.js SDK Migration Guide
 
+## Node.js SDK v3.6.0 Migration
+
+### Device Readiness results
+
+`checkDeviceReadiness()` now resolves to a result in three cases that changed:
+
+- With no input selected, it checks the default camera instead of returning
+  `'inconclusive'` with "Select a camera before checking readiness".
+- When the native library does not support Device Readiness, it returns a
+  `'blocked'` result instead of throwing an error with code
+  `'unsupported_capability'`. Remove any `catch` that handled that code and
+  handle the `'blocked'` verdict instead.
+- It keeps an existing stopped measurement session instead of destroying it.
+
+When the SDK is busy, the reason now names the cause: a measurement is running,
+another readiness check is running, or another SDK operation is in progress. The
+verdict stays `'inconclusive'`. Calling it while `destroy()` is in progress now
+rejects with `SmartSpectraErrorCode.kInvalidState`.
+
+### Rotated frames report `FRAME_NOT_UPRIGHT`
+
+When the SDK detects that the person appears sideways or upside down in the
+frames, validation reports `ValidationCode.kFrameNotUpright` (24), and every metric except talking
+and blinking pauses until the SDK sees the person upright again. Detection is not
+instant: the pause starts and ends shortly after the turn, and later when a video
+file plays faster than real time. Before, sideways frames could pass validation
+and give unreliable results, and upside-down frames often reported a misleading
+chest code. The new code takes priority over every other validation code,
+because a rotated frame causes the face and chest codes it would otherwise show
+as.
+
+If you supply frames yourself, deliver them upright: rotate the pixels before
+submitting them, or select the matching rotation with
+`useCustomInput(frameTransform)`. A frame transform is a single rotation or mirror: if your frames also need
+mirroring, rotate the pixels yourself instead.
+
+### A session whose metrics are all denied fails
+
+When the API key's plan denies every metric the session requested, the session now ends:
+the `'error'` event receives `SmartSpectraErrorCode.kMetricNotAuthorized` (13), whose message
+names the denied metrics, and `retryable` is `false`. Before, such a session kept running and
+delivered nothing. Check the API key's plan, then start a new session. A session with at
+least one authorized metric is unaffected; each denied metric reports
+`MetricState.kNotAuthorized` on the `'metricStatus'` event.
+
+### Stop and reset inside an event handler
+
+While a session is starting or running, `stop()` and `reset()` called inside an SDK
+event handler, such as `'metrics'`, now throw `SmartSpectraErrorCode.kInvalidState`
+instead of waiting for the handler's own SDK thread. `reset()` also throws there
+while the session is stopping, such as in a `'processingStatus'` handler for
+`kStopping`. The SDK catches a handler's exception and logs it, so the session keeps
+running. Inside a handler, use `await sdk.stopAsync()` and `await sdk.resetAsync()`
+instead.
+
+### Open status types
+
+`MetricStatus.state` and `ValidationStatus.code` also accept numbers from newer native
+libraries. An exhaustive TypeScript `switch` over them needs a `default` branch.
+
 ## Node.js SDK v3.5.0-rc.4 Migration
 
 ### Device Readiness

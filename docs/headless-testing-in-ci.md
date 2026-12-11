@@ -42,16 +42,18 @@ For any of the above:
 
 - **A SmartSpectra API key**, provided to the job as a CI **secret** (never
   hard-code it in the repo). Your platform sample accepts it at startup.
-- **Network access** from the CI runner to the SmartSpectra service. Measurement
-  authenticates online — there is **no offline mode**, so an air-gapped runner
-  can't complete a measurement.
+- **Network access** from the CI runner to the SmartSpectra service. The standard online SDK distributions
+  authenticate with that service, so an air-gapped runner cannot complete a
+  measurement with those packages.
 
 For video-fed measurement, additionally:
 
 - **A short recorded video you supply** — around 30–60 seconds of a well-lit,
   mostly still face, framed like a real measurement (long enough for rates to
   compute; a few seconds isn't). Keep the clip in your own test assets. See
-  the platform guide for the container/codec each SDK expects.
+  the platform guide for the container/codec each SDK expects. Frames must
+  reach the SDK horizontally mirrored (selfie view); the platform guide
+  explains how to mirror a clip that is not.
 
 ## The video-fed model
 
@@ -124,7 +126,7 @@ steps for its platform (see the sidebar):
 
 ## Limitations
 
-- **No offline mode.** A measurement authenticates against the SmartSpectra
-  service; the CI runner needs network access.
+- **Online SDK packages require network access.** This guide covers the
+  standard online distributions, which authenticate with the SmartSpectra service.
 - **iOS file playback is testing-only.** Use public custom input for production
   Android and iOS capture integrations. Keep mobile testing helpers out of production paths.

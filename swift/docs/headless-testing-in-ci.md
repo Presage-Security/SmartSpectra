@@ -30,7 +30,7 @@ accident: it is only visible to targets that opt in with
 ```swift
 @_spi(Testing) import SmartSpectra
 
-sdk.setVideoInput(path: path)        // .mov, .mp4, .qt
+sdk.setVideoInput(path: path)        // Motion-JPEG .avi recommended for simulators
 sdk.setVideoTimestampInput(path: ts) // optional: one ms value per line
 sdk.setVideoInputEnabled(true)       // select file input while stopped
 ```
@@ -72,6 +72,8 @@ as success. See the [custom-input contract](headless-mode.md#use-your-own-camera
 and the [app-owned decoder sample](https://github.com/Presage-Security/SmartSpectra/blob/main/swift/samples/demo-app/VideoInput/VideoTestingView.swift).
 Choose a decoder and codec supported by your test device or simulator; the SDK
 accepts uncompressed frames and does not decode files through this public API.
+Frames must be horizontally mirrored when processed; see
+[frame mirroring](headless-mode.md#frame-mirroring).
 
 ### Testing-only file playback
 
@@ -79,7 +81,8 @@ Drive `SmartSpectraSDK.shared` directly, the same way you would for any
 [headless integration](headless-mode.md), from an XCTest hosted by your app
 on the **iOS Simulator**. Feed the clip, poll the observable `metrics`
 property, and assert that real readings appeared — a pulse rate and a
-breathing rate — not their exact values.
+breathing rate — not their exact values. File playback applies no transform, so
+the clip must already be [horizontally mirrored](headless-mode.md#frame-mirroring).
 
 ```swift
 import XCTest
@@ -98,8 +101,8 @@ final class VideoMeasurementTests: XCTestCase {
         // A short clip of a well-lit, mostly still face, bundled with the
         // test target.
         let videoURL = try XCTUnwrap(
-            Bundle(for: Self.self).url(forResource: "face", withExtension: "mov"),
-            "face.mov missing from the test bundle"
+            Bundle(for: Self.self).url(forResource: "face", withExtension: "avi"),
+            "face.avi missing from the test bundle"
         )
         sdk.setVideoInput(path: videoURL.path)
         sdk.setVideoInputEnabled(true)
@@ -140,8 +143,8 @@ final class VideoMeasurementTests: XCTestCase {
 ## Option 2: The build-integration smoke
 
 If you don't have a recorded clip yet (or want a faster job on every push),
-skip the video calls entirely and keep the check at smoke level — no SPI
-import needed:
+select custom input without sending frames and keep the check at smoke level —
+no SPI import or camera permission needed:
 
 ```swift
 import XCTest
@@ -153,20 +156,24 @@ final class HeadlessSmokeTests: XCTestCase {
         let sdk = SmartSpectraSDK.shared
         sdk.config.apiKey = ProcessInfo.processInfo.environment["SMARTSPECTRA_API_KEY"] ?? ""
 
+        _ = try sdk.useCustomInput()
         do {
             try await sdk.start()
             try await sdk.stop()
-        } catch let error as SmartSpectraError {
-            print("SmartSpectra reported: \(error.message)")
+        } catch {
+            try await sdk.reset()
+            try sdk.useCamera(.default)
+            throw error
         }
+        try await sdk.reset()
+        try sdk.useCamera(.default)
     }
 }
 ```
 
-The simulator has no camera, so don't assert on a measurement result here:
-`start()` returning at all — whether it succeeds or throws a typed
-`SmartSpectraError` — is the smoke signal that the SDK built, launched, and
-initialized correctly end to end.
+This checks SDK startup and shutdown without measuring a subject. Any thrown
+error fails the test; an authentication or configuration error is not a passing
+smoke result. Use the video-fed test to verify that real metrics are produced.
 
 ## The recorded video
 
@@ -176,7 +183,9 @@ Supply your own short clip and keep it in your test assets:
   a real measurement — long enough for the pipeline to compute rates (a
   measurement runs about 30 seconds); a clip of only a few seconds won't
   produce readings.
-- Container/codec: `.mov`, `.mp4`, or `.qt`; H.264 is a safe choice.
+- For testing-only file playback on a simulator, use Motion-JPEG in an `.avi`
+  container. Other containers/codecs, such as H.264 in `.mov` or `.mp4`, depend
+  on the device or simulator's decoder support.
 - Record in **standard (video/limited) range** — full-range clips can be
   rejected by the brightness validation before a measurement starts.
 - Frame timing comes from the clip itself. If your clip needs an external
@@ -221,11 +230,12 @@ jobs:
 - **Testing only.** The video-input API is SPI-gated for a reason: keep
   `@_spi(Testing)` imports out of production targets. The API may change
   without a migration path.
-- **No offline mode.** Like every SmartSpectra SDK, a measurement
-  authenticates against the SmartSpectra service, so the runner needs
-  network access.
-- **iOS 26 simulator decoder issue.** Video decoding on the iOS 26 simulator
-  can fail with a `-12900` decoder error; run video-fed tests on an iOS 17
-  or 18 simulator.
+- **Network access.** These instructions use the standard online SDK
+  distribution, which authenticates against the SmartSpectra service. The
+  runner needs network access.
+- **Simulator decoder compatibility.** If H.264 playback fails with a `-12900`
+  decoder error, use a Motion-JPEG `.avi` clip for testing-only playback, or
+  supply decoded frames through public custom input. An older simulator is
+  not required by the SDK.
 - **Smoke, not accuracy.** A recorded-clip run confirms the integration and
   model pipeline end to end; it is not an accuracy benchmark.

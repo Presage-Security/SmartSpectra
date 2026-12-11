@@ -18,9 +18,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <absl/flags/flag.h>
@@ -220,14 +223,26 @@ int main(int argc, char** argv) {
                           frame_transform == spectra::FrameTransform::kRotate90CCW);
     HudLayout layout = GetHudLayout(portrait_mode);
 
+    // Every trace shares one time axis: the last kPlotWindowUs up to the newest frame, on the
+    // frames' clock (the measurements' timestamps, microseconds). A trace that arrives late, as
+    // the experimental breathing model's does, ends short of the right edge instead of being
+    // shifted, so a breath lines up across the plots.
+    constexpr int64_t kPlotWindowUs = 20'000'000;
+    constexpr int kPlotMaxPoints = 2000;  // the window caps them; this only bounds a fast trace
     spectra::gui::OpenCvHud hud(layout.hud_left_margin, 0, layout.hud_width, layout.hud_height,
-                                eda_requested);
+                                eda_requested, kPlotMaxPoints);
+    hud.SetTimeWindow(kPlotWindowUs);
+    // The newest frame's timestamp, the axis' right edge.
+    std::atomic<int64_t> plot_now_us{0};
 
     const int plot_h = 100, plot_label_w = 150, step = 110, label_off = 10;
     const int label_x = layout.hud_left_margin + layout.additional_plotters_width + label_off;
 
     auto make_plotter = [&](int y) {
-        return spectra::gui::OpenCvTracePlotter(layout.hud_left_margin, y, layout.additional_plotters_width, plot_h);
+        spectra::gui::OpenCvTracePlotter plotter(layout.hud_left_margin, y, layout.additional_plotters_width,
+                                                 plot_h, kPlotMaxPoints);
+        plotter.SetTimeWindow(kPlotWindowUs);
+        return plotter;
     };
     auto make_label = [&](const std::string& text, int y) {
         return spectra::gui::OpenCvLabel(label_x, y, plot_label_w, plot_h, text);
@@ -254,6 +269,11 @@ int main(int argc, char** argv) {
     // the frame each iteration of the main loop. Protected by hud_mutex
     // (held briefly under copy in the render path).
     std::string last_validation_hint;
+    // Latest status of each requested metric. Protected by hud_mutex.
+    std::map<spectra::MetricType, spectra::MetricStatus> metric_statuses;
+    // BMI's estimate, delivered once on OnMetrics before its status turns kDone.
+    // Protected by hud_mutex.
+    std::string bmi_value;
 
     // --- Callbacks ---
     smart_spectra.SetOnValidationStatusChanged(
@@ -271,13 +291,46 @@ int main(int argc, char** argv) {
             }
         });
 
+    // Per-metric status: each call lists only the metrics whose status changed.
+    smart_spectra.SetOnMetricStatusChanged(
+        [&metric_statuses, &hud_mutex, verbosity](
+                const std::vector<spectra::MetricStatus>& changes, int64_t ts) {
+            {
+                std::lock_guard<std::mutex> lock(hud_mutex);
+                for (const auto& status : changes) metric_statuses[status.metric] = status;
+            }
+            if (verbosity > 0) {
+                for (const auto& status : changes) {
+                    std::cout << "Metric status: " << spectra::MetricType_Name(status.metric)
+                              << ' ' << status.state;
+                    if (status.progress) {
+                        std::cout << ' ' << static_cast<int>(*status.progress * 100) << '%';
+                    }
+                    // A code is set while the user has something to correct, and on kFailed
+                    // to say why the metric failed.
+                    if (status.validation.code != spectra::ValidationCode::kOk) {
+                        std::cout << " (" << status.validation.code << ": "
+                                  << status.validation.hint << ")";
+                    }
+                    std::cout << " at " << ts << std::endl;
+                }
+            }
+        });
+
     smart_spectra.SetOnMetrics(
         [&hud, &hud_mutex, &accumulated_metrics, &abdomen_plotter,
-         &glute_plotter, &knee_plotter,
+         &glute_plotter, &knee_plotter, &bmi_value,
          enable_hud, save_metrics, use_accumulated, portrait_mode, eda_requested, verbosity](
             const presage::smartspectra::Metrics& metrics, int64_t) {
             {
                 std::lock_guard<std::mutex> lock(hud_mutex);
+                if (metrics.has_bmi()) {
+                    // One estimate per session; kDone follows on the status callback. Shown as
+                    // a whole number with its confidence; saved metrics keep one decimal.
+                    bmi_value = cv::format("%.0f kg/m^2 (confidence %.0f/100)",
+                                           metrics.bmi().value(), metrics.bmi().confidence());
+                    if (verbosity > 0) std::cout << "BMI: " << bmi_value << std::endl;
+                }
                 if (save_metrics && !use_accumulated) {
                     accumulated_metrics.MergeFrom(metrics);
                 }
@@ -351,8 +404,9 @@ int main(int argc, char** argv) {
 
     // All sources are push-based. Display frames come from OnVideoOutput callback.
     smart_spectra.SetOnVideoOutput(
-        [&latest_display_frame, &display_frame_mutex](
-            const spectra::FrameBuffer& fb, int64_t) {
+        [&latest_display_frame, &display_frame_mutex, &plot_now_us](
+            const spectra::FrameBuffer& fb, int64_t timestamp_us) {
+            plot_now_us.store(timestamp_us);
             // Convert RGB FrameBuffer to BGR cv::Mat for display
             cv::Mat rgb(fb.height, fb.width, CV_8UC3,
                         const_cast<uint8_t*>(fb.data), fb.stride_bytes);
@@ -414,7 +468,6 @@ int main(int argc, char** argv) {
 
     cv::Mat frame;
     bool running = true;
-    bool session_started = false;
     bool session_failed = false;
     while (running) {
         const auto status = smart_spectra.GetStatus();
@@ -423,18 +476,11 @@ int main(int argc, char** argv) {
             break;
         }
 
-        // Headless mode has no key handler to end the loop. A file source
-        // self-stops at EOF (the session returns to kIdle) while a camera stays
-        // kRunning until externally stopped, so exit once a started headless
-        // session leaves the running state. Without this a
-        // `--input_video_path --headless` run spins forever on the retained
-        // last frame after the video ends.
+        // Headless has no key handler: exit once the session ends (by itself or at EOF).
         if (headless) {
-            if (status == spectra::ProcessingStatus::kRunning) session_started = true;
-            const bool terminal =
-                session_started && status != spectra::ProcessingStatus::kStarting &&
-                status != spectra::ProcessingStatus::kRunning &&
-                status != spectra::ProcessingStatus::kStopping;
+            const bool terminal = status != spectra::ProcessingStatus::kStarting &&
+                                  status != spectra::ProcessingStatus::kRunning &&
+                                  status != spectra::ProcessingStatus::kStopping;
             if (terminal) {
                 running = false;
                 break;
@@ -458,6 +504,11 @@ int main(int argc, char** argv) {
         // HUD rendering on display frame (lock shared with callback threads)
         if (enable_hud) {
             std::lock_guard<std::mutex> lock(hud_mutex);
+            const int64_t now_us = plot_now_us.load();
+            hud.SetNow(now_us);
+            abdomen_plotter.SetNow(now_us);
+            glute_plotter.SetNow(now_us);
+            knee_plotter.SetNow(now_us);
             log_render_err(hud.Render(frame), "HUD");
             if (portrait_mode) {
                 log_render_err(abdomen_plotter.Render(frame, edge_color), "Abdomen trace");
@@ -481,6 +532,52 @@ int main(int argc, char** argv) {
                           bg, cv::FILLED);
             cv::putText(frame, banner, cv::Point(10, row_h - 9),
                         cv::FONT_HERSHEY_SIMPLEX, 0.55, fg, 1, cv::LINE_AA);
+            // Per-metric status, one line per requested metric, on a dark panel at the bottom.
+            std::vector<std::pair<std::string, cv::Scalar>> status_lines;
+            for (const auto& [metric, status] : metric_statuses) {
+                std::string line = spectra::MetricType_Name(metric) + ": " +
+                                   spectra::ToString(status.state);
+                if (status.progress) {
+                    line += cv::format(" %d%%", static_cast<int>(*status.progress * 100));
+                }
+                cv::Scalar color(200, 200, 200);
+                if (status.state == spectra::MetricState::kMeasuring ||
+                    status.state == spectra::MetricState::kDone) {
+                    color = cv::Scalar(80, 200, 80);
+                } else if (status.state == spectra::MetricState::kNeedsAction) {
+                    color = cv::Scalar(0, 170, 255);
+                } else if (status.state == spectra::MetricState::kNotAuthorized ||
+                           status.state == spectra::MetricState::kFailed) {
+                    color = cv::Scalar(60, 60, 230);
+                }
+                if (status.validation.code != spectra::ValidationCode::kOk) {
+                    line += " - " + status.validation.hint;
+                }
+                if (metric == spectra::MetricType::BMI &&
+                    status.state == spectra::MetricState::kDone) {
+                    line += " - " + bmi_value;
+                }
+                status_lines.emplace_back(std::move(line), color);
+            }
+            if (!status_lines.empty()) {
+                const int line_h = 22, pad = 8;
+                int panel_w = 0;
+                for (const auto& [line, color] : status_lines) {
+                    int baseline = 0;
+                    panel_w = std::max(panel_w, cv::getTextSize(line, cv::FONT_HERSHEY_SIMPLEX,
+                                                                0.5, 1, &baseline).width);
+                }
+                const int panel_h = line_h * static_cast<int>(status_lines.size()) + pad;
+                const cv::Rect panel(0, frame.rows - panel_h, panel_w + 2 * pad + 10, panel_h);
+                cv::rectangle(frame, panel & cv::Rect(0, 0, frame.cols, frame.rows),
+                              cv::Scalar(30, 30, 30), cv::FILLED);
+                int y = panel.y + line_h - 4;
+                for (const auto& [line, color] : status_lines) {
+                    cv::putText(frame, line, cv::Point(10, y), cv::FONT_HERSHEY_SIMPLEX, 0.5,
+                                color, 1, cv::LINE_AA);
+                    y += line_h;
+                }
+            }
         }
 
         if (headless) {

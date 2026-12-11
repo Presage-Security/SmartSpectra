@@ -16,13 +16,14 @@ arterial-pressure trace, and HRV.
 ## Metric Availability
 
 The breathing bundle and the default request contain chest breathing, abdomen
-breathing, and breathing rate. The five metrics below are **Unavailable**: the
-SDK does not produce them, requesting any of them makes `start()` fail with
+breathing, and breathing rate. The five metrics marked **Unavailable** below are
+not produced by the SDK: requesting any of them makes `start()` fail with
 `SmartSpectraError.Code.CONFIGURATION_FAILED`, and the SDK log names the
 rejected metrics. Remove them from `requestedMetrics`.
 
 | Metric | Request value | Availability |
 | --- | --- | --- |
+| Body-mass index | `BMI` | Requested explicitly; in no bundle. See [Body-Mass Index](#body-mass-index) |
 | Breathing amplitude | `BREATHING_AMPLITUDE` | Unavailable |
 | Apnea detection | `APNEA` | Unavailable |
 | Respiratory line length | `RESPIRATORY_LINE_LENGTH` | Unavailable |
@@ -77,6 +78,9 @@ Cardio fields are empty unless you request a cardio metric.
 
 ## Metric Update Patterns
 
+For time-series charts, see [Plotting Metrics](plotting-metrics.md), including
+timestamped buffers, quality indicators and gaps in the data.
+
 `SmartSpectraSdk.metrics` publishes the latest SDK metrics payload. Each payload
 contains the samples that became available since the previous metrics update; it
 is not guaranteed to contain every requested field every time.
@@ -107,7 +111,7 @@ Recommended UI handling:
   retained value is fresh enough for your UI.
 
 ```kotlin
-var lastPulseRate: Double? = null
+var lastPulseRate: Float? = null
 
 sdk.metrics.observe(viewLifecycleOwner) { metrics ->
     val pulse = metrics
@@ -124,6 +128,63 @@ sdk.metrics.observe(viewLifecycleOwner) { metrics ->
     }
 }
 ```
+
+## Per-Metric Status
+
+`SmartSpectraSdk.metricStatuses` holds the latest `MetricStatus` of each
+requested metric (`state`, `validation`, `progress`), and `metricStatusFlow`
+delivers each batch of changes in order; a collector more than 512 batches
+behind loses the oldest. `start()` and `reset()` empty the map;
+after `stop()` each metric keeps its last status. Handle states and codes added
+in later SDK versions with an `else` branch.
+
+```kotlin
+sdk.metricStatuses.observe(viewLifecycleOwner) { statuses ->
+    val status = statuses[MetricType.PULSE_RATE] ?: return@observe
+    when (status.state) {
+        MetricState.NEEDS_ACTION -> showHint(status.validation.hint)
+        else -> hideHint()
+    }
+}
+```
+
+See [Per-Metric Status](../../docs/per-metric-status.md) for the states,
+validation codes, failure reasons and when a session ends by itself.
+
+## Body-Mass Index
+
+Request `MetricType.BMI` for one body-mass index estimate per session. It arrives
+once on `metrics` as `metrics.bmi` (`value` in kg/m² to one decimal, and
+`confidence` 0–100) before BMI's status becomes `DONE`; keep it from
+`metricsFlow`, since later updates do not carry it. Show it as a whole number
+with its confidence, for example "Estimated BMI: 27 (confidence 57/100)". An
+estimate below 16, or 35 or above, fails instead. A session requesting only BMI,
+or BMI next to metrics the plan denies, stops by itself once BMI is final.
+`stop()` delivers an estimate still being computed; `reset()` discards it. Once
+the session has stopped itself, `sendFrame` rejects frames with `INVALID_STATE`.
+
+```kotlin
+sdk.config.requestedMetrics = listOf(MetricType.BMI)
+
+var bmi: MeasurementWithConfidence? = null
+lifecycleScope.launch {
+    sdk.metricsFlow.collect { metrics -> if (metrics.hasBmi()) bmi = metrics.bmi }
+}
+sdk.metricStatuses.observe(viewLifecycleOwner) { statuses ->
+    val status = statuses[MetricType.BMI] ?: return@observe
+    when (status.state) {
+        MetricState.DONE -> bmi?.let {
+            showBmi("Estimated BMI: %.0f (confidence %.0f/100)".format(it.value, it.confidence))
+        }
+        MetricState.FAILED -> showFailure(status.validation.code, status.validation.hint)
+        MetricState.UNSUPPORTED -> hideBmi()
+        else -> showProgress(status.state, status.progress)
+    }
+}
+```
+
+See [Per-Metric Status](../../docs/per-metric-status.md#bmi) for failure reasons
+and timing.
 
 ## Advanced
 

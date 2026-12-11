@@ -156,6 +156,18 @@ Tests and advanced integrations can create an isolated instance via ``init(confi
   Measurement readiness: face position, lighting, etc. Only meaningful while ``processingStatus`` is `.running`.
 
 - ```swift
+  public internal(set) var metricStatuses : [MetricType: MetricStatus] = [:]
+  ```
+
+  The latest status of each requested metric. Cleared by ``start()`` and ``reset()``; after ``stop()`` each metric keeps its last status.
+
+- ```swift
+  @ObservationIgnored public var onMetricStatusChanged : (@MainActor ([MetricStatus]) -> Void)?
+  ```
+
+  Called on the main actor with each batch of status changes, after ``metricStatuses`` is updated. A run's first batch lists every requested metric; later batches list only the metrics whose status changed. Never called with a status from an earlier run.
+
+- ```swift
   public internal(set) var insight : Insight?
   ```
 
@@ -330,6 +342,8 @@ The handle survives stop/start and reset. Selecting another source invalidates i
 
 Spatial transform applied to every frame in a custom-input session.
 
+Frames must be horizontally mirrored when processed (selfie view: the subject's left side appears on the left of the image). The SDK does not detect or correct unmirrored frames: submit mirrored pixels, or select ``mirrorHorizontal``.
+
 - `case none = 0`
 - `case rotate90CW = 1`
 - `case rotate90CCW = 2`
@@ -385,6 +399,47 @@ Measurement-readiness codes.
 - `case faceTooHigh = 15`
 - `case faceTooLow = 16`
 - `case faceNotForward = 17`
+- `case shouldersNotVisible = 21`
+- `case hipsNotVisible = 22`
+- `case kneesNotVisible = 23`
+- `case frameNotUpright = 24`
+- `case insufficientValidInput = 25`
+- `case signalQualityTooLow = 26`
+- `case resultBelowSupportedRange = 27`
+- `case resultAboveSupportedRange = 28`
+- `case captureTimedOut = 29`
+- `case processingError = 30`
+- `case unknown = -1`
+
+## MetricStatus
+
+What one requested metric needs from the user now.
+
+### Properties
+
+- ```swift
+  public let metric : MetricType
+  ```
+
+  The requested metric this status describes.
+
+- ```swift
+  public let state : MetricState
+  ```
+
+  The metric's current state.
+
+- ```swift
+  public let validation : ValidationStatus
+  ```
+
+  What the user must correct in ``MetricState/needsAction``, or why the metric failed in ``MetricState/failed``; otherwise ``ValidationCode/ok``.
+
+- ```swift
+  public let progress : Float?
+  ```
+
+  Progress through the current state's phase, from 0 to 1. `nil` means indeterminate.
 
 ## SmartSpectraError
 
@@ -498,6 +553,20 @@ Acceptance means the pixels were consumed, not that measurement processing has f
 
 - `case accepted`
 - `case rejected(SmartSpectraError)`
+
+## MetricState
+
+The state of one requested metric. Open to new values: handle unknown states with a default branch.
+
+- `case preparing = 1`
+- `case measuring = 2`
+- `case needsAction = 3`
+- `case processing = 4`
+- `case done = 5`
+- `case notAuthorized = 6`
+- `case unsupported = 7`
+- `case failed = 8`
+- `case unknown = -1`
 
 ## SmartSpectraLogLevel
 

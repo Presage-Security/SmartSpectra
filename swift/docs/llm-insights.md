@@ -92,11 +92,14 @@ otherwise sent prompt-only.
 Full field documentation is in
 [Data Types → Insight](../../docs/data-types.md#insight).
 
-The first auto-fired insight arrives once pulse rate has a stable reading,
-typically about 15 seconds after the session starts; further snapshots follow as
-breathing rate and HRV stabilise, then every 60 seconds. Allow at least
-15 seconds of valid measurement before an on-demand request can be grounded in
-the user's physiology.
+Automatic insights depend on stable metric availability and service responses;
+there is no fixed time-to-first-insight guarantee. See
+[Measurement Quality](../../docs/measurement-quality.md) for approximate metric
+startup times. On-demand requests use new measurements when available and may
+be prompt-only even after an earlier insight. Waiting a fixed 15 seconds does
+not guarantee physiology will accompany a request. The service may return no
+insight for a request, in which case no insight callback or observable update
+is delivered. See the [Insights overview](../../docs/llm-insights/index.md).
 
 ## See also
 

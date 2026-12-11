@@ -6,7 +6,59 @@ sidebarTitle: Migration Guide
 
 # SmartSpectra C++ SDK Migration Guide
 
-> Applies to SmartSpectra C++ SDK v3.x, including `v3.6.0-rc.1`.
+> Applies to SmartSpectra C++ SDK v3.x, including `v3.6.0-rc.2`.
+
+## C++ SDK v3.6.0 Migration
+
+### C readiness API in development builds
+
+If you adopted the C readiness API from a development build, replace
+`smartspectra_readiness_operation_wait` with repeated calls to
+`smartspectra_readiness_operation_poll`, yielding between polls. A return value
+of `0` means the check is still running; `1` means the outcome was copied.
+Handle buffer-too-small and error returns as described in `smartspectra_capi.h`,
+then release the operation with `smartspectra_readiness_operation_release`.
+
+`smartspectra_readiness_operation_progress` is also removed; the C API now
+provides the completed outcome only. These two functions were not present in
+v3.5.0 or v3.6.0-rc.1. Node.js `checkDeviceReadiness()` callers need no changes.
+
+### A session whose every metric is denied fails
+
+When the API key's plan denies every metric a session requests, the session now
+ends with `SmartSpectraErrorCode::kMetricNotAuthorized` (13), and the error
+message names the denied metrics. Before, such a session kept running and
+delivered nothing. A session in which only some metrics are denied keeps running;
+those metrics report `MetricState::kNotAuthorized` through
+`SetOnMetricStatusChanged`. Sessions that already failed when any requested
+metric was denied keep that behaviour. Handle `kMetricNotAuthorized` as for any
+terminal error: check the API key's plan, then start a new session.
+
+### `Stop()` during `Start()` ends the start
+
+A `Stop()` from another thread while `Start()` is still authenticating now makes that
+`Start()` return `SmartSpectraErrorCode::kInvalidState` without starting the session. Before,
+the `Stop()` did nothing and the session started anyway. Treat that error as the session
+having stopped.
+
+### Rotated frames report `FRAME_NOT_UPRIGHT`
+
+When the SDK detects that the person appears sideways or upside down in the
+frames, validation reports `ValidationCode::kFrameNotUpright` (24), and every metric except talking
+and blinking pauses until the SDK sees the person upright again. Detection is not
+instant: the pause starts and ends shortly after the turn, and later when a video
+file plays faster than real time. Before, sideways frames could pass validation
+and give unreliable results, and upside-down frames often reported a misleading
+chest code. The new code takes priority over every other validation code,
+because a rotated frame causes the face and chest codes it would otherwise show
+as.
+
+If you supply frames yourself, deliver them upright: rotate the pixels before
+submitting them, or select the matching rotation with `.SetFrameTransform()` on
+the source builder. A frame transform is a single rotation or mirror: if your frames also need
+mirroring, rotate the pixels yourself instead.
+
+If you `switch` over `ValidationCode` without a `default`, add the new case.
 
 ## C++ SDK v3.5.0-rc.4 Migration
 

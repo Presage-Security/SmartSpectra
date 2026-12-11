@@ -8,9 +8,8 @@ description: Conceptual overview, common API interface, required configuration, 
 
 LLM Insights turn the physiological metrics the SDK computes on-device (pulse,
 heart-rate variability, breathing) into natural-language analysis produced by a
-large language model. The SDK buffers a rolling window of metrics, sends that
-window — optionally with a prompt you supply — to the Presage 3.0 Analytics
-Gateway, and delivers the model's reply to your application as an `Insight`.
+large language model. The SDK sends recent metrics from the running session —
+optionally with a prompt you supply — to the Presage 3.0 Analytics Gateway, and delivers the model's reply to your application as an `Insight`.
 
 This page is the primary reference for the feature: the concepts, the common API
 shape, configuration, and privacy. For exact signatures and runnable examples,
@@ -24,13 +23,15 @@ dispatched, and both deliver their response through the same sink:
 - **Auto-fired vitals** — once a session is running, the SDK automatically
   dispatches vitals snapshots of the accumulated metrics buffer: one the first
   time pulse rate has a stable reading, one when breathing rate does, one when
-  HRV does, and then one every **60 seconds** for as long as the session runs.
+  HRV does, and periodic snapshots while new measurements are available. Allow about
+  **60 seconds** between periodic snapshots; on-demand requests and new stable
+  metrics can change that timing.
   You supply no prompt for these; the SDK sends a fixed one of its own —
   *"Provide a concise vitals check-in based on the latest measurements."* The service may return no analysis for a given snapshot,
   in which case no insight is delivered for it.
 - **On-demand** — you request an insight with a prompt. If the metrics buffer
   already holds vitals at dispatch time, the request is **combined** (your
-  prompt plus the latest metrics); if the buffer is still empty, it is
+  prompt plus the latest metrics); if no new measurements are available, it is
   **prompt-only**.
 
 The physiological metrics are what make the analysis specific to the user: the
@@ -44,7 +45,8 @@ Every platform exposes the same two operations, in a platform-idiomatic form:
 
 1. **Request an insight** — submit a prompt on a running session. It returns a
    **request ID** that identifies the reply. The prompt is combined with the
-   latest buffered metrics when they exist, otherwise sent prompt-only.
+   latest available metrics when they exist, otherwise sent prompt-only. A request
+   shortly after another insight may have no new metrics, even after warm-up.
 2. **Receive responses** — register a single sink that receives **all** insight
    responses (both auto-fired vitals and on-demand replies). Each response is an
    `Insight` carrying either `analysis` (success) or `error` (failure), plus a
@@ -87,13 +89,13 @@ Insights are only meaningful when the metrics they summarize are being computed:
   must be enabled. Each platform guide shows the exact configuration call.
 - **`ARTERIAL_PRESSURE_TRACE` is available for visualization.** It drives the
   on-screen pulse waveform and is part of the cardio metrics.
-- **Allow warm-up time before insights are meaningful.** The metrics buffer
-  starts empty and fills as valid measurement accumulates. The first auto-fired
-  vitals snapshot goes out when pulse rate first has a stable reading, typically
-  about **15 seconds** in; breathing rate and HRV join in their own snapshots as
-  their analysis windows fill (about 30 and 60 seconds; see the warm-up section
-  of the measurement-quality guide). An on-demand request made before the
-  buffer has filled is sent prompt-only (no metrics).
+- **Allow time for reliable measurements.** Initial pulse readings typically
+  need about **12 seconds**, breathing rate about **30 seconds**, and HRV about
+  **60 seconds**. Automatic insights depend on stable readings, so those times
+  do not guarantee an insight. Check measurement quality rather than relying
+  on a fixed delay. An on-demand request can be prompt-only whenever no new
+  measurements are available, including shortly after a previous insight.
+  See [Confidence and warm-up time](../measurement-quality.md#confidence-and-warm-up-time).
 
 ## Privacy & data notice
 

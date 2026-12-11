@@ -244,6 +244,26 @@
                 tools:visibility="visible"
                 tools:text="Center your face in the frame" />
 
+            <!-- Per-metric status: one line per requested metric -->
+            <TextView
+                android:id="@+id/metric_status_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:textColor="@color/sample_text_soft"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:visibility="visible"
+                tools:text="BREATHING_RATE: MEASURING" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/bmi_switch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/bmi_switch"
+                android:textColor="@color/sample_text_muted"
+                android:textSize="13sp" />
+
             <TextView
                 android:id="@+id/status_label"
                 android:layout_width="match_parent"

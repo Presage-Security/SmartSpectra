@@ -6,8 +6,47 @@ sidebarTitle: Migration Guide
 
 # SmartSpectra Swift SDK Migration Guide
 
-> Applies to SmartSpectra Swift SDK v3.x, including `v3.6.0-rc.1`.
+> Applies to SmartSpectra Swift SDK v3.x, including `v3.6.0-rc.2`.
 > Migrating from a v3.0 release-candidate prior to rc.13, or from v2.x.
+
+## Swift SDK `v3.6.0-rc.2` Migration
+
+### Rotated frames report `FRAME_NOT_UPRIGHT`
+
+When the SDK detects that the person appears sideways or upside down in the
+frames, validation reports `.frameNotUpright` (24), and every metric except talking
+and blinking pauses until the SDK sees the person upright again. Detection is not
+instant: the pause starts and ends shortly after the turn, and later when a video
+file plays faster than real time. Before, sideways frames could pass validation
+and give unreliable results, and upside-down frames often reported a misleading
+chest code. The new code takes priority over every other validation code,
+because a rotated frame causes the face and chest codes it would otherwise show
+as.
+
+The SDK camera delivers frames upright for the app's interface orientation when
+the session starts. If the interface does not rotate (portrait only, or Rotation
+Lock on) and the user holds the device sideways, or turns it during the session,
+the code is reported; show its hint.
+
+If you supply frames yourself, deliver them upright: rotate the pixels before
+submitting them, or select the matching rotation with
+`sdk.useCustomInput(frameTransform:)`. A frame transform is a single rotation or mirror: if your frames also need
+mirroring, rotate the pixels yourself instead.
+
+### A session whose metrics are all denied fails
+
+When the API key's plan denies every metric the session requested, the session
+now ends: `sdk.error` becomes a `SmartSpectraError` with code
+`.metricNotAuthorized` (13), whose message names the denied metrics, and
+`processingStatus` becomes `.error`. Before, such a session kept running and
+delivered nothing. Check the API key's plan, then start a new session. A session
+with at least one authorized metric is unaffected; each denied metric reports
+`.notAuthorized` in `metricStatuses`.
+
+### New validation codes
+
+If you `switch` over `ValidationCode` without a `default` branch, add the new
+codes or a `default` (`.unknown` covers codes from newer native libraries).
 
 ## Swift SDK v3.5.0-rc.4 Migration
 
@@ -416,7 +455,7 @@ if let validationStatus = sdk.validationStatus {
         .tooDark, .tooBright, .chestNotVisible, .cameraTuning,
         .frameRateTooLow, .excessiveMotion,
         .faceTooClose, .faceTooFar, .faceTooHigh, .faceTooLow,
-        .faceNotForward:
+        .faceNotForward, .frameNotUpright:
         break
     default:
         // .faceSizeOutOfRange is deprecated in favour of

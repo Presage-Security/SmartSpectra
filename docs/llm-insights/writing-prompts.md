@@ -9,7 +9,7 @@ description: What data an LLM Insights prompt can rely on, effective vs. ineffec
 
 An on-demand insight request combines your **prompt** with the metrics the SDK
 has buffered — the user's measured **pulse rate**, **heart-rate variability
-(HRV)**, and **breathing rate**. Those three values are the only physiological
+(HRV)**, and **breathing rate**. Those three metric groups are the only physiological
 data the model receives, so the most effective prompts ask specific questions
 about them. A prompt that asks the model to *measure* anything else has nothing
 in the payload to ground an answer — but the prompt is free text, so you can also
@@ -35,14 +35,14 @@ Use it as-is, or make it more specific to focus the response on a single metric.
 | Ineffective prompt | Why it doesn't work |
 | --- | --- |
 | ❌ "What's my blood pressure, blood-oxygen, or temperature?" | The SDK never sends these — only pulse rate, HRV, and breathing rate leave the device. |
-| ❌ "How does today compare to last week?" | Only the current session's rolling window is sent; there's no *measured* history — unless you [put the past values in the prompt](#add-your-own-context) yourself. |
+| ❌ "How does today compare to last week?" | Only recent measurements from the current session are sent; there's no *measured* history — unless you [put the past values in the prompt](#add-your-own-context) yourself. |
 | ❌ "How stressed or anxious am I?" | No emotional, mood, or activity signal is in the payload. |
 | ❌ "Analyze my face" / "What do I look like?" | Raw video and facial imagery never leave the device — only the numeric metrics do. |
 | ❌ "Do I have an arrhythmia? Should I see a doctor?" | Requests for medical diagnosis or advice are outside this feature's purpose — see the notice above. |
 
 ## Add your own context
 
-The SDK only *measures* three metrics, but the prompt is free text — so you can
+LLM Insights receives only those three metric groups, but the prompt is free text — so you can
 give the model context it has no other way to know, and it will factor that into
 its answer. Recent sleep, activity, symptoms, medications, or a longer-term
 baseline all work. For example:
@@ -64,24 +64,24 @@ add is sent off-device to the Presage gateway — see the
 
 ## Keep in mind
 
-- **Wait for warm-up.** A request made before the metrics buffer has filled is
-  sent **prompt-only**, with no physiology to ground it. Allow at least
-  **15 seconds** of measurement (see
-  [Required metrics configuration](index.md#required-metrics-configuration))
-  before expecting a data-grounded answer, and up to about **60 seconds** for
-  HRV to be part of it.
+- **Check measurement quality first.** Initial pulse readings typically need
+  about **12 seconds**, breathing rate about **30 seconds**, and HRV about
+  **60 seconds**. These are approximate measurement times, not a guarantee of an
+  insight or stable data. A request can be **prompt-only** whenever no new
+  measurements are available, including shortly after another insight request.
+  See [Required metrics configuration](index.md#required-metrics-configuration).
 - **Keep prompts under the size limit.** A prompt is capped at **2048 bytes**
   (counted in bytes, so a non-ASCII character can use more than one). A prompt
   over the limit is rejected on-device, before the request is sent — shorten it,
   and trim any [context you add](#add-your-own-context) if it grows large.
 - **Only three metrics are available.** Pulse rate, HRV, and breathing rate are
   the entire physiological surface a prompt can rely on.
-- **Only the current session is in scope.** The buffered window covers the
+- **Only the current session is in scope.** The supplied measurements come from the
   running session, not past ones — a prompt can't compare across days or
   separate measurements.
 - **The assistant stays on your health data.** A server-side guardrail keeps it
-  on task: it answers from the vitals and the context you provide, won't invent
-  readings it wasn't given, and steers an off-topic prompt (say, "write me a
+  on task: it is intended to answer from the vitals and the context you provide
+  and steer an off-topic prompt (say, "write me a
   poem") back to your health data. Keep any context you supply accurate and
   on-topic.
 - **Not for medical use.** The model gives general-wellness commentary, not

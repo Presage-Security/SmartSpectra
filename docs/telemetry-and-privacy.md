@@ -34,8 +34,13 @@ not just its public verdict and reason. The report includes:
 
 - Ready, Limited, Blocked, or Inconclusive verdict, reason and recommended next step.
 - Device model, OS version, architecture, SDK version/binding and package origin.
-- Requested metrics, input dimensions/frame rate and camera selection information.
+- Requested metrics, input dimensions/frame rate and camera selection information,
+  plus the frame rate the camera delivered and, on Android, the frame-rate range it applied.
 - Throughput, timing, resource/performance checks, thresholds and observed values.
+- The host application process's memory and CPU use (including unrelated app work),
+  logical CPU core count, device temperature or thermal-pressure state, and counts
+  of metric results produced during the check. Available readings depend on what
+  the platform exposes.
 - Diagnostic messages, stage/backend names, policy explanations and failure details.
 - A wall-clock event timestamp and simulator/reference-input indicators.
 
@@ -64,10 +69,12 @@ unlinked to identity.
 
 ## Storage and retention
 
-Full readiness reports are stored in private diagnostic storage and expire
-automatically 30 days after they are stored. Operational logs contain summary
-metadata and archive references rather than the full report; their retention is
-governed by Presage's applicable policies.
+Full readiness reports are stored in private diagnostic storage. How long they are
+kept is governed by the
+[SmartSpectra SDK Privacy Policy](https://presagetech.com/legal/privacy-policy),
+section 10.1(c). Operational logs contain summary metadata and archive references
+rather than the full report; their retention is governed by Presage's applicable
+policies.
 
 Telemetry requests are limited to 256 KiB both compressed and decompressed; a full
 readiness diagnostic report is limited to 128 KiB. Oversized events are not

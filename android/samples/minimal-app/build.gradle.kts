@@ -25,11 +25,6 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // The readiness helper uses unreleased APIs from the in-tree SDK.
-    sourceSets.matching { it.name == "internal" }.configureEach {
-        kotlin.srcDir("src/readiness/kotlin")
-    }
-
     buildFeatures {
         buildConfig = true
     }

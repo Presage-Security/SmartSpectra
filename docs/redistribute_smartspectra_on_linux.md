@@ -7,7 +7,7 @@ description: Bundle the SmartSpectra Linux C++ SDK tarball into your own .deb so
 
 Validated path for a developer to take the published SmartSpectra Linux C++
 SDK release tarball, build their own application against it, and ship a
-self-contained `.deb` that installs on a stock Ubuntu / Mint / Debian host
+self-contained `.deb` that installs on a supported Ubuntu / Mint host
 without configuring a Presage apt source.
 
 This is the **only** Linux redistribution shape currently supported. Other
@@ -22,7 +22,8 @@ You're a developer who:
 - Cannot ask end-users to configure a Presage apt source
 - Targets Ubuntu 22.04 / 24.04 (Mint 21 / 22). Those are the supported
   distributions; nothing else is tested. arm64 redistribution remains a
-  follow-up
+  follow-up for this redistribution example. This is narrower than the SDK
+  installation support listed in [Supported platforms](https://presagetech.com/docs/smartspectra-sdk/supported-platforms).
 
 If your end-users run a non-Debian-family distro (Fedora, RHEL, openSUSE, Arch),
 you're in territory we don't currently validate.
@@ -42,7 +43,7 @@ Build it standalone against an extracted SDK release tarball:
 ```bash
 # 1. Extract the published SDK release tarball
 #    Use the codename-qualified asset name:
-#    - Ubuntu 22.04 / Mint 21 / Debian 11+: linux-jammy-amd64
+#    - Ubuntu 22.04 / Mint 21: linux-jammy-amd64
 #    - Ubuntu 24.04 / Mint 22: linux-noble-amd64
 mkdir -p /tmp/sdk
 tar -xzf smartspectra-sdk-<version>-linux-<codename>-amd64.tar.gz -C /tmp/sdk

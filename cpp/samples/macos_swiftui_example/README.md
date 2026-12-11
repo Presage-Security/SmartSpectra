@@ -19,9 +19,10 @@ Release candidate:
 
 ```sh
 brew tap presage/smartspectra https://github.com/Presage-Security/homebrew-smartspectra
-brew unlink smartspectra
 brew install presage/smartspectra/smartspectra-rc
 ```
+
+If the stable `smartspectra` formula is already installed, unlink it first; see [Troubleshooting](#brew-install-presagesmartspectrasmartspectra-rc-fails-because-smartspectra-is-already-linked).
 
 ### 2. Verify the local runtime setup
 
@@ -117,7 +118,7 @@ SMARTSPECTRA_INCLUDE_DIR = $(SMARTSPECTRA_SDK_ROOT)/include
 SMARTSPECTRA_INTERFACE_INCLUDE_DIR = $(SMARTSPECTRA_SDK_ROOT)/include/smartspectra/interface
 ```
 
-The `Validate Setup` build phase checks the SDK header, SDK library, and interface headers before compilation. If Xcode reports that SmartSpectra cannot be found, fix `HOMEBREW_PREFIX` first.
+The `Validate Setup` build phase checks the SDK header, SDK library, SDK protobuf runtime, and interface headers before compilation. If Xcode reports that SmartSpectra cannot be found, fix `HOMEBREW_PREFIX` first.
 
 ### Signing
 
@@ -135,13 +136,14 @@ The checked-in project intentionally does not hard-code a development team. To f
 3. Select the team you want to use.
 4. Read the `Team ID` value shown in the team details.
 
-You can also list signing identities from Terminal:
+You can also read it from your signing certificate in Terminal:
 
 ```sh
-security find-identity -v -p codesigning
+security find-certificate -a -c "Apple Development" -p |
+  awk '/BEGIN CERT/{c=""} {c=c $0 "\n"} /END CERT/{printf "%s", c | "openssl x509 -noout -subject -enddate"; close("openssl x509 -noout -subject -enddate")}'
 ```
 
-Look for the 10-character team ID in parentheses at the end of an `Apple Development` identity.
+Each Apple Development certificate prints a `subject` line and a `notAfter` expiry date. In the `subject`, the 10-character `OU` value is the Team ID and `O` is the team name. Use the `OU` of a certificate that has not expired, for the team you want to sign with. The ID in parentheses at the end of an identity name identifies you as a team member, not the team.
 
 `smartspectra_swift_ui.entitlements` is already assigned as the app's entitlements file.
 
@@ -175,7 +177,7 @@ The helper script checks the SDK installation and code-signing setup:
 
 ## Troubleshooting
 
-### `SmartSpectra SDK not found`
+### `SmartSpectra SDK not found` or `SmartSpectra SDK is incomplete`
 
 Confirm that Homebrew contains the SDK files:
 
@@ -183,6 +185,7 @@ Confirm that Homebrew contains the SDK files:
 test -f "$(brew --prefix)/include/smartspectra/smartspectra.h"
 test -d "$(brew --prefix)/include/smartspectra/interface"
 test -f "$(brew --prefix)/lib/libsmartspectra.dylib"
+test -f "$(brew --prefix)/lib/libSmartSpectra_Protobuf_protobuf.a"
 ```
 
 In Xcode, confirm:
@@ -213,7 +216,7 @@ Run the diagnostic script:
 ./scripts/check-requirements.sh
 ```
 
-If required SDK files are missing, reinstall the formula you selected: `brew reinstall presage/smartspectra/smartspectra` for stable or `brew reinstall presage/smartspectra/smartspectra-rc` for release candidates.
+If required SDK files are missing, reinstall and link the formula you selected: `brew reinstall presage/smartspectra/smartspectra && brew link presage/smartspectra/smartspectra` for stable, or the same with `smartspectra-rc` for release candidates. A reinstall keeps an unlinked formula unlinked, so the `brew link` is needed.
 
 ### `Store keychain item 'emd.state.v1' failed: A required entitlement isn't present. (-34018)`
 

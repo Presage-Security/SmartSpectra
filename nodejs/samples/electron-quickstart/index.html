@@ -35,6 +35,15 @@
                     <div class="readout-label">Breathing</div>
                     <div class="readout-value"><span id="readout-breathing">—</span> <span class="readout-unit">BR/min</span></div>
                 </div>
+                <div class="readout" id="readout-bmi-panel" hidden>
+                    <div class="readout-label">BMI</div>
+                    <div class="readout-value"><span id="readout-bmi">—</span> <span class="readout-unit">kg/m²</span> <span class="readout-unit" id="readout-bmi-confidence"></span></div>
+                </div>
+            </div>
+
+            <div class="metric-status">
+                <div class="panel-label">Metric status</div>
+                <ul id="metric-status-list"></ul>
             </div>
 
             <div class="metrics-toggles">
@@ -50,6 +59,10 @@
                 <label class="toggle">
                     <input type="checkbox" id="m-face">
                     <span>Face Metrics <em>(landmarks, blinking, talking, expressions)</em></span>
+                </label>
+                <label class="toggle">
+                    <input type="checkbox" id="m-bmi">
+                    <span>BMI <em>(one estimate; keep shoulders and hips in view)</em></span>
                 </label>
             </div>
 

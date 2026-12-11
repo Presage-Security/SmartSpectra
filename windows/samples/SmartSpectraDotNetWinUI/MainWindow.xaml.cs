@@ -10,6 +10,7 @@
 // validation / metrics back through events, which we marshal to the UI thread
 // via DispatcherQueue.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -42,6 +43,9 @@ public sealed partial class MainWindow : Window
     private readonly SoftwareBitmapSource _previewSource = new();
 
     private SmartSpectraSession? _session;
+    // Each MetricStatusChanged batch lists only the metrics whose status changed,
+    // so keep the latest per metric. Cleared on Start; kept after Stop.
+    private readonly Dictionary<MetricType, MetricStatus> _metricStatuses = new();
     private MediaCapture? _mediaCapture;
     private MediaFrameReader? _frameReader;
     private int _previewBusy;   // 0/1 latch so we drop preview frames instead of queueing a backlog
@@ -63,12 +67,20 @@ public sealed partial class MainWindow : Window
         }
 
         StartButton.IsEnabled = false;
+        var bmiRequested = BmiCheckBox.IsChecked == true;
+        BmiCheckBox.IsEnabled = false;
+        _metricStatuses.Clear();
+        RenderMetricStatuses();
+        BmiCard.Visibility = bmiRequested ? Visibility.Visible : Visibility.Collapsed;
+        BmiText.Text = "— kg/m²";
         try
         {
             _session = SmartSpectraSession.Create(new SmartSpectraConfig
             {
                 ApiKey = apiKey,
-                RequestedMetrics = RequestedMetrics,
+                RequestedMetrics = bmiRequested
+                    ? RequestedMetrics.Append((int)MetricType.Bmi).ToArray()
+                    : RequestedMetrics,
             });
             _session.StatusChanged += status =>
                 _dispatcher.TryEnqueue(() => StatusText.Text = $"Status: {status}");
@@ -76,6 +88,12 @@ public sealed partial class MainWindow : Window
                 _dispatcher.TryEnqueue(() => ValidationText.Text = $"Validation: {code} {hint}".Trim());
             _session.MetricsReceived += (metrics, timestampUs) =>
                 _dispatcher.TryEnqueue(() => OnMetrics(metrics));
+            _session.MetricStatusChanged += (changes, timestampUs) =>
+                _dispatcher.TryEnqueue(() =>
+                {
+                    foreach (var status in changes) _metricStatuses[status.Metric] = status;
+                    RenderMetricStatuses();
+                });
             // Errors (e.g. a bad API key surfaces asynchronously as
             // AuthenticationFailed) are terminal — tear the measurement down and
             // return to idle so Start works again.
@@ -135,6 +153,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             StartButton.IsEnabled = true;
+            BmiCheckBox.IsEnabled = true;
             _shuttingDown = false;
         }
     }
@@ -275,12 +294,49 @@ public sealed partial class MainWindow : Window
             var breathing = LastStable(metrics.Breathing?.Rate);
             if (breathing is { } b)
                 BreathingText.Text = $"{b:F0} BR/min";
+
+            // BMI arrives once, before its status turns Done. Show a whole number with its
+            // confidence; Value keeps one decimal.
+            if (metrics.Bmi is { } bmi)
+                BmiText.Text = $"{bmi.Value:F0} kg/m² (confidence {bmi.Confidence:F0}/100)";
         }
         catch (Exception ex)
         {
             Log($"Metrics error: {ex.Message}");
         }
     }
+
+    private void RenderMetricStatuses()
+    {
+        MetricStatusList.ItemsSource = _metricStatuses.Values
+            .OrderBy(s => s.Metric)
+            .Select(s =>
+            {
+                var line = $"{s.Metric}: {s.State}";
+                if (s.Progress is { } progress) line += $" {progress:P0}";
+                var detail = s.State switch
+                {
+                    MetricState.NeedsAction => s.Validation.Hint,
+                    MetricState.Failed => FailureReason(s.Validation.Code),
+                    _ => null,
+                };
+                if (!string.IsNullOrEmpty(detail)) line += $" — {detail}";
+                return line;
+            })
+            .ToList();
+    }
+
+    // Short reasons for a Failed metric; the SDK's hint is a full sentence.
+    private static string? FailureReason(ValidationCode code) => code switch
+    {
+        ValidationCode.InsufficientValidInput => "not enough usable input",
+        ValidationCode.SignalQualityTooLow => "signal quality too low",
+        ValidationCode.ResultBelowSupportedRange => "below the supported range",
+        ValidationCode.ResultAboveSupportedRange => "above the supported range",
+        ValidationCode.CaptureTimedOut => "timed out",
+        ValidationCode.ProcessingError => "processing error",
+        _ => null,
+    };
 
     // Each metrics packet is the windowed slice since the previous emit; take
     // the most recent stable reading (falling back to the last reading).
@@ -304,11 +360,11 @@ public sealed partial class MainWindow : Window
         _mediaCapture?.Dispose();
         _mediaCapture = null;
 
-        if (_session is not null)
+        if (_session is { } session)
         {
-            _session.Stop();
-            await Task.Run(() => _session.Wait(5000));
-            _session.Dispose();
+            // Off the UI thread: Stop waits for a BMI estimate being computed, which can take minutes.
+            await Task.Run(() => { session.Stop(); session.Wait(5000); });
+            session.Dispose();
             _session = null;
         }
     }

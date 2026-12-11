@@ -75,6 +75,15 @@ If you need to redistribute a Linux desktop app without requiring end users to
 configure the Presage apt source, see
 [Redistribute SmartSpectra on Linux](../docs/redistribute_smartspectra_on_linux.md).
 
+## Licensing and archived documentation
+
+The current SmartSpectra C++ SDK is distributed under the [SDK license](LICENSE).
+Archived v1.5.0–v2.0.5 guides describe the older C++ wrapper as an
+“open-source library.” Those releases included an LGPLv3 license for that
+wrapper; the wording does not describe the current SDK or establish the license
+of its dependencies. Consult the license files shipped with the specific release
+you use.
+
 ## Going further
 
 Once your first build runs:

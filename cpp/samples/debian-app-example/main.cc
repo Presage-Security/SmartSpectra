@@ -57,6 +57,8 @@ int main(int argc, char** argv) {
     spectra::SmartSpectraConfig config;
     config.api_key = api_key;
     config.requested_metrics = spectra::SmartSpectraConfig::DefaultSupportedMetrics();
+    config.AddMetrics({spectra::MetricType::PULSE_RATE});
+    config.enable_accumulated_output = true;
 
     // Construct the SDK before the argument check — this exercises the
     // dynamic-load / model-manifest resolution path that the CI rc-class
@@ -74,7 +76,7 @@ int main(int argc, char** argv) {
     std::mutex metrics_mutex;
     spectra::Metrics latest_metrics;
     bool metrics_received = false;
-    smart_spectra.SetOnMetrics(
+    smart_spectra.SetOnAccumulatedMetrics(
         [&](const spectra::Metrics& m, int64_t) {
             std::lock_guard<std::mutex> lock(metrics_mutex);
             latest_metrics = m;

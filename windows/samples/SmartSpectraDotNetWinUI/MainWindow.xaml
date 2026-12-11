@@ -11,6 +11,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -24,6 +25,8 @@
             <PasswordBox x:Name="ApiKeyBox" Width="360" PlaceholderText="SmartSpectra API key" />
             <Button x:Name="StartButton" Content="Start" Click="OnStartClick" Style="{StaticResource AccentButtonStyle}" />
             <Button x:Name="StopButton" Content="Stop" Click="OnStopClick" IsEnabled="False" />
+            <!-- BMI is opt-in: one estimate per session. -->
+            <CheckBox x:Name="BmiCheckBox" Content="Request BMI" />
         </StackPanel>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="24">
@@ -31,7 +34,7 @@
             <TextBlock x:Name="ValidationText" Text="Validation: —" />
         </StackPanel>
 
-        <!-- Simple metric readouts (last stable value) — pulse + breathing rate. -->
+        <!-- Simple metric readouts (last stable value) — pulse + breathing rate, and BMI when requested. -->
         <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="12">
             <Border Padding="16,12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" MinWidth="180">
@@ -47,18 +50,28 @@
                     <TextBlock x:Name="BreathingText" Text="— BR/min" Style="{StaticResource SubtitleTextBlockStyle}" />
                 </StackPanel>
             </Border>
+            <Border x:Name="BmiCard" Padding="16,12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" MinWidth="180" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="BMI" Opacity="0.7" />
+                    <TextBlock x:Name="BmiText" Text="— kg/m²" Style="{StaticResource SubtitleTextBlockStyle}" />
+                </StackPanel>
+            </Border>
         </StackPanel>
+
+        <!-- Per-metric status: one line per requested metric (state, progress, hint or failure reason). -->
+        <ItemsControl x:Name="MetricStatusList" Grid.Row="4" />
 
         <!-- Live camera preview. Frames are pushed to the SDK via SendFrame and
              mirrored here so the user can position their face. -->
-        <Border Grid.Row="4" CornerRadius="8" Background="Black"
+        <Border Grid.Row="5" CornerRadius="8" Background="Black"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <Image x:Name="PreviewImage" Stretch="Uniform" />
         </Border>
 
         <TextBox
             x:Name="LogText"
-            Grid.Row="5"
+            Grid.Row="6"
             Height="120"
             IsReadOnly="True"
             AcceptsReturn="True"

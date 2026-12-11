@@ -9,10 +9,12 @@ description: Use when a developer wants to measure vitals (pulse, breathing, ...
 
 SmartSpectra (Presage Technologies) measures vitals — pulse, breathing, and more — from an
 ordinary camera or a recorded video, using nothing but the frames themselves. All metric
-computation happens **on-device**, inside the SDK; the SDK calls a Presage backend only to
-**authenticate the API key and validate the subscription** (gating), never to compute or score
-metrics remotely. A network connection is required for that gating, but metric computation
-always runs locally against whatever input source you configure.
+computation happens **on-device**, inside the SDK. Online SDK distributions use Presage
+services for authentication, subscription access, and model delivery. Optional LLM Insights
+send selected measured vitals and prompts for remote analysis; telemetry is enabled by default
+and sends diagnostics, not measured vitals or raw video. See the platform documentation and
+[Telemetry & Privacy](https://presagetech.com/docs/smartspectra-sdk/telemetry-and-privacy)
+for network and data-sharing details. Metric computation itself remains on-device.
 
 The SDK exposes one language-agnostic metrics payload and lifecycle across every binding — C++,
 Swift/iOS, Kotlin/Android, and Node/TypeScript. Everything below applies no matter which binding
@@ -74,7 +76,8 @@ payload your metrics subscription receives. The groups and what each carries:
 - **`breathing`** — its own group, not nested under cardio: breathing rate and chest/abdomen
   movement traces.
 - **`face`** — landmarks, blinking, talking, and facial-expression detections.
-- **`eda`** — EDA Proxy trace (electrodermal activity / skin conductance).
+- **`eda`** — an EDA Proxy trace in arbitrary units, not a calibrated skin-conductance
+  measurement.
 
 Breathing amplitude, apnea, respiratory line length, baseline, and inhale/exhale ratio are
 **Unavailable**: the SDK does not produce them, and requesting any of them makes `start()` fail
@@ -82,8 +85,10 @@ with ConfigurationFailed. Do not request them.
 
 The group names are the vocabulary you request; the field descriptions above are conceptual, not
 literal accessors. The numeric fields — the rates and traces — arrive as a **repeated time-series
-of samples**, each sample carrying a `value` alongside `confidence`, `stable`, and a `timestamp`;
-for a current reading like pulse, take the **latest sample** and read its `value`. The exact
+of samples**. Rate samples carry `value`, `confidence`, `stable`, and `timestamp`;
+breathing traces have `value`, `stable`, and `timestamp` without a confidence field, and HRV
+uses named statistics such as `rmssd` rather than `value`. For a current pulse reading, take
+the **latest sample** and read its `value`. The exact
 per-binding field names and accessor syntax are in the docs — read the platform's `metrics` page
 and the payload schema at `.../docs/data-types` (see the reference section below).
 

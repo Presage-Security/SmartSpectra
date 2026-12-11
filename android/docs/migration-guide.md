@@ -6,10 +6,48 @@ sidebarTitle: Migration Guide
 
 # SmartSpectra Android SDK Migration Guide
 
-> Applies to SmartSpectra Android SDK v3.x, including `v3.6.0-rc.1`.
+> Applies to SmartSpectra Android SDK v3.x, including `v3.6.0-rc.2`.
 > Migrating from a v3.0 release-candidate prior to rc.12, or from v2.x.
 
-## Android SDK `v3.6.0-rc.1` Migration
+## Android SDK `v3.6.0-rc.2` Migration
+
+### Rotated frames report `FRAME_NOT_UPRIGHT`
+
+When the SDK detects that the person appears sideways or upside down in the
+frames, validation reports `ValidationCode.FRAME_NOT_UPRIGHT` (24), and every metric except talking
+and blinking pauses until the SDK sees the person upright again. Detection is not
+instant: the pause starts and ends shortly after the turn, and later when a video
+file plays faster than real time. Before, sideways frames could pass validation
+and give unreliable results, and upside-down frames often reported a misleading
+chest code. The new code takes priority over every other validation code,
+because a rotated frame causes the face and chest codes it would otherwise show
+as.
+
+The SDK camera delivers frames upright for the display rotation when the session
+starts. If your app is locked to portrait and the user holds the phone sideways,
+or turns it during the session, the code is reported; show its hint.
+
+If you supply frames yourself, deliver them upright. `sendFrame(ImageProxy)`
+already applies the image's `rotationDegrees`, so set the `ImageAnalysis` target
+rotation rather than a rotating `frameTransform`, and keep any mirroring
+transform. For other frames, rotate the pixels before submitting them, or select
+the matching rotation with `sdk.useCustomInput(frameTransform = ...)`.
+A frame transform is a single rotation or mirror: if your frames also need
+mirroring, rotate the pixels yourself instead.
+
+### A session whose metrics are all denied fails
+
+When the API key's plan denies every metric the session requested, the session
+now ends with `SmartSpectraError.Code.METRIC_NOT_AUTHORIZED` (13) on `error`;
+it is not retryable. Before, such a session kept running and delivered nothing.
+Check the API key's plan, then start a new session. A session with at least one
+authorized metric is unaffected; each denied metric reports
+`MetricState.NOT_AUTHORIZED` in `metricStatuses`.
+
+### New validation codes
+
+If you `when` over `ValidationCode` without an `else` branch, add the new codes
+or an `else` (`UNKNOWN` covers codes from newer native libraries).
 
 ### `AndroidKeyStoreHelper` is no longer public
 

@@ -10,16 +10,19 @@ sidebarTitle: Configuring Metrics
 
 By default, Swift SDK measurements request the breathing metric set: chest breathing, abdomen breathing, and breathing rate. Add pulse rate when your app needs a basic cardio value.
 
+For charts and numeric displays, see [Plotting Metrics](plotting-metrics.md).
+
 ## Metric Availability
 
 The breathing bundle and the default request contain chest breathing, abdomen
-breathing, and breathing rate. The five metrics below are **Unavailable**: the
-SDK does not produce them, requesting any of them makes `start()` fail with
+breathing, and breathing rate. The five metrics marked **Unavailable** below are
+not produced by the SDK: requesting any of them makes `start()` fail with
 `.configurationFailed`, and the SDK log names the rejected metrics. Remove them
 from `requestedMetrics`.
 
 | Metric | Request value | Availability |
 | --- | --- | --- |
+| Body-mass index | `.bmi` | Requested explicitly; in no bundle. See [Per-Metric Status and BMI](#per-metric-status-and-bmi) |
 | Breathing amplitude | `.breathingAmplitude` | Unavailable |
 | Apnea detection | `.apnea` | Unavailable |
 | Respiratory line length | `.respiratoryLineLength` | Unavailable |
@@ -100,7 +103,7 @@ Recommended UI handling:
   retained value is fresh enough for your UI.
 
 ```swift
-private var lastPulseRate: Double?
+private var lastPulseRate: Float?
 
 func pulseRateText(from metrics: Metrics?) -> String {
     if let pulse = metrics?.cardio.pulseRate.last(where: { $0.timestamp > 0 })?.value {
@@ -112,6 +115,45 @@ func pulseRateText(from metrics: Metrics?) -> String {
     return "\(Int(lastPulseRate.rounded())) bpm"
 }
 ```
+
+## Per-Metric Status and BMI
+
+`sdk.metricStatuses` holds the latest `MetricStatus` of each requested metric
+(`state`, `validation`, `progress`), and `sdk.onMetricStatusChanged` receives
+each batch of changes on the main actor. `start()` and `reset()` clear them;
+after `stop()` each metric keeps its last status. Handle states and codes added
+in later SDK versions with a `default` branch.
+
+Request `.bmi` for one body-mass index estimate per session. It arrives in
+`sdk.metrics` as `bmi` (`value` in kg/m² to one decimal, and `confidence` 0–100;
+check `hasBmi`) before BMI's status becomes `.done`, and stays there until the
+next `start()` or `reset()`. Show it as a whole number
+with its confidence, for example "Estimated BMI: 27 (confidence 57/100)". An
+estimate below 16, or 35 or above, fails instead. A session requesting only BMI,
+or BMI next to metrics the plan denies, stops by itself once BMI is final.
+`stop()` delivers an estimate still being computed; `reset()` discards it.
+
+```swift
+sdk.config.requestedMetrics = [.bmi]
+sdk.onMetricStatusChanged = { changes in
+    for status in changes where status.metric == .bmi {
+        switch status.state {
+        case .needsAction: showHint(status.validation.hint)
+        case .done:
+            if let metrics = sdk.metrics, metrics.hasBmi {
+                showBmi(String(format: "Estimated BMI: %.0f (confidence %.0f/100)",
+                               metrics.bmi.value, metrics.bmi.confidence))
+            }
+        case .unsupported: hideBmi()
+        case .failed: showFailure(status.validation)
+        default: break
+        }
+    }
+}
+```
+
+See [Per-Metric Status](../../docs/per-metric-status.md) for the states,
+validation codes, failure reasons and when a session ends by itself.
 
 ## Advanced
 

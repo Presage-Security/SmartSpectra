@@ -7,7 +7,7 @@ sidebarTitle: Headless Mode
 # Headless Mode (Android)
 
 The SDK doesn't ship UI. `SmartSpectraSdk.shared` exposes LiveData for
-`processingStatus`, `validationStatus`, `metrics`, `error`, and
+`processingStatus`, `validationStatus`, `metricStatuses`, `metrics`, `error`, and
 (optionally) `imageOutput`. Observe them from your Fragment or Activity
 with `observe(viewLifecycleOwner)`. The sample apps include a measurement
 UI; your own integration looks however you want.
@@ -120,6 +120,10 @@ class HeadlessFragment : Fragment() {
 
 ## Caller-owned camera and custom input
 
+Start with [Camera Guidance](camera-guidance.md) for capture settings, frame
+orientation and timing requirements. This section covers the input API and
+capture lifecycle wiring.
+
 Use `sdk.useCustomInput()` when your app already captures video, such as a
 camera shared with a video call, or supplies decoded video frames. In this
 mode the SDK does not discover, open, or control a camera and does not
@@ -139,7 +143,7 @@ val input = sdk.useCustomInput(frameTransform = FrameTransform.NONE)
 
 sdk.start() // Suspends until ready; call from a coroutine.
 try {
-    // Supply an upright Bitmap and its capture timestamp in microseconds.
+    // Supply an upright, mirrored Bitmap and its capture timestamp in microseconds.
     when (val result = input.sendFrame(bitmap, timestampUs)) {
         FrameSubmissionResult.Accepted -> Unit
         is FrameSubmissionResult.Rejected -> showFrameError(result.error)
@@ -219,6 +223,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.lifecycle.LifecycleOwner
 import com.presagetech.smartspectra.FrameSubmissionResult
+import com.presagetech.smartspectra.FrameTransform
 import com.presagetech.smartspectra.SmartSpectraError
 import com.presagetech.smartspectra.SmartSpectraSdk
 import java.util.concurrent.Executor
@@ -236,7 +241,8 @@ class CustomCameraInput(
 
     suspend fun start(owner: LifecycleOwner, selector: CameraSelector, displayRotation: Int) {
         check(analysis == null) { "Capture is already started" }
-        val input = sdk.useCustomInput()
+        // CameraX analysis frames are not mirrored; have the SDK mirror them.
+        val input = sdk.useCustomInput(frameTransform = FrameTransform.MIRROR_HORIZONTAL)
         sdk.start()
         try {
             withContext(Dispatchers.Main.immediate) {
@@ -307,6 +313,30 @@ stopped or through an invalid handle are rejected.
 
 Reset stops processing and clears measurement state while preserving the
 selected input and transform. Await reset, then start before submitting more frames.
+
+## Frame mirroring
+
+The SDK expects every frame in selfie view: horizontally mirrored, so the
+subject's left side appears on the left of the image. It does not detect or
+correct unmirrored frames; features that tell the subject's left from right
+depend on mirrored input.
+
+| Source | Frames the SDK receives |
+| --- | --- |
+| SDK camera (`useCamera`), front or back | Not mirrored yet |
+| Custom input (`useCustomInput`) | As submitted |
+
+The `sdk.config.previewSurfaceProvider` preview mirrors the front camera on
+screen only.
+
+With custom input, submit mirrored pixels, or have the SDK mirror them:
+
+```kotlin
+val input = sdk.useCustomInput(frameTransform = FrameTransform.MIRROR_HORIZONTAL)
+```
+
+The SDK camera has no transform option; to process mirrored frames from a
+device camera, capture it in your app and use custom input.
 
 ## Reading Metrics
 

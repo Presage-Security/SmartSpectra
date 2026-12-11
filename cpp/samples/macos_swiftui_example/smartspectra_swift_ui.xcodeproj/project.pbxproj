@@ -145,7 +145,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\n\nfail() {\n  echo \"error: $1\" >&2\n  exit 1\n}\n\nsdk_root=\"${SMARTSPECTRA_SDK_ROOT:-}\"\nif [[ -z \"$sdk_root\" ]]; then\n  fail \"SmartSpectra SDK not found: SMARTSPECTRA_SDK_ROOT is empty. Set it to the Homebrew prefix that contains SmartSpectra, or to a local SDK install prefix.\"\nfi\n\nif [[ ! -d \"$sdk_root\" ]]; then\n  fail \"SmartSpectra SDK not found: SMARTSPECTRA_SDK_ROOT does not exist: $sdk_root\"\nfi\n\nif [[ ! -f \"$sdk_root/include/smartspectra/smartspectra.h\" ]]; then\n  fail \"SmartSpectra SDK not found at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected SDK header at $sdk_root/include/smartspectra/smartspectra.h.\"\nfi\n\nif [[ ! -d \"$sdk_root/include/smartspectra/interface\" ]]; then\n  fail \"SmartSpectra SDK not found at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected SDK interface headers at $sdk_root/include/smartspectra/interface.\"\nfi\n\nif [[ ! -f \"$sdk_root/lib/libsmartspectra.dylib\" ]]; then\n  fail \"SmartSpectra SDK not found at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected SDK library at $sdk_root/lib/libsmartspectra.dylib.\"\nfi\n";
+			shellScript = "set -euo pipefail\n\nfail() {\n  echo \"error: $1\" >&2\n  exit 1\n}\n\nsdk_root=\"${SMARTSPECTRA_SDK_ROOT:-}\"\nif [[ -z \"$sdk_root\" ]]; then\n  fail \"SmartSpectra SDK not found: SMARTSPECTRA_SDK_ROOT is empty. Set it to the Homebrew prefix that contains SmartSpectra, or to a local SDK install prefix.\"\nfi\n\nif [[ ! -d \"$sdk_root\" ]]; then\n  fail \"SmartSpectra SDK not found: SMARTSPECTRA_SDK_ROOT does not exist: $sdk_root\"\nfi\n\nif [[ ! -f \"$sdk_root/include/smartspectra/smartspectra.h\" ]]; then\n  fail \"SmartSpectra SDK not found at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected SDK header at $sdk_root/include/smartspectra/smartspectra.h.\"\nfi\n\nif [[ ! -d \"$sdk_root/include/smartspectra/interface\" ]]; then\n  fail \"SmartSpectra SDK not found at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected SDK interface headers at $sdk_root/include/smartspectra/interface.\"\nfi\n\nif [[ ! -f \"$sdk_root/lib/libsmartspectra.dylib\" ]]; then\n  fail \"SmartSpectra SDK not found at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected SDK library at $sdk_root/lib/libsmartspectra.dylib.\"\nfi\n\nif [[ ! -f \"$sdk_root/lib/libSmartSpectra_Protobuf_protobuf.a\" ]]; then\n  fail \"SmartSpectra SDK is incomplete at SMARTSPECTRA_SDK_ROOT=$sdk_root. Expected the SDK protobuf runtime at $sdk_root/lib/libSmartSpectra_Protobuf_protobuf.a.\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -231,7 +231,6 @@
 					"$(HOMEBREW_PREFIX)/lib",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PROTOBUF_LIB_DIR = "$(HOMEBREW_PREFIX)/opt/protobuf/lib";
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -241,7 +240,7 @@
 					"-framework",
 					CoreGraphics,
 					"$(SMARTSPECTRA_LIB_DIR)/libsmartspectra.dylib",
-					"$(PROTOBUF_LIB_DIR)/libprotobuf.dylib",
+					"$(SMARTSPECTRA_LIB_DIR)/libSmartSpectra_Protobuf_protobuf.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(SMARTSPECTRA_BUNDLE_IDENTIFIER)";
 				SDKROOT = macosx;
@@ -288,7 +287,6 @@
 					"$(HOMEBREW_PREFIX)/lib",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PROTOBUF_LIB_DIR = "$(HOMEBREW_PREFIX)/opt/protobuf/lib";
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -298,7 +296,7 @@
 					"-framework",
 					CoreGraphics,
 					"$(SMARTSPECTRA_LIB_DIR)/libsmartspectra.dylib",
-					"$(PROTOBUF_LIB_DIR)/libprotobuf.dylib",
+					"$(SMARTSPECTRA_LIB_DIR)/libSmartSpectra_Protobuf_protobuf.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(SMARTSPECTRA_BUNDLE_IDENTIFIER)";
 				SDKROOT = macosx;

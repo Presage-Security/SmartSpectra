@@ -17,12 +17,12 @@ request/response model, configuration, and privacy — see the
 | Surface | When | Meaning | Delivered as |
 | --- | --- | --- | --- |
 | **1. Request failed to send** | Synchronously, from the request call | The request never left the device | A non-OK status / thrown error from `RequestInsight` |
-| **2. Response carries an error** | Asynchronously, on the response sink | The request was sent, but the server failed | An `Insight` with `error` set instead of `analysis` |
+| **2. Response carries an error** | Asynchronously, on the response sink | The dispatched request or response could not be completed | An `Insight` with `error` set instead of `analysis` |
 
 > **A successful request call does not mean the insight was delivered.** The
 > network request is asynchronous: `RequestInsight` returns as soon as the request
-> is *enqueued*, not when the server replies. Anything that goes wrong on the
-> wire — connectivity, timeouts, rate limits, server errors — comes back later
+> is *enqueued*, not when the server replies. Failures after dispatch on the
+> wire — connectivity, timeouts, rate limits, server errors — come back later
 > on **Surface 2**, not from the request call.
 
 ### Surface 1 — the request failed to send
@@ -53,9 +53,11 @@ How each platform reports a failed request:
 
 This surface is asynchronous: the request was sent and the reply arrived on your
 response sink, but it carries an `error` message instead of `analysis`. The
-`analysis` and `error` fields are a `result` oneof — **exactly one is set** —
-so branch on which is present. The error string typically includes an HTTP
-status code (for example, `429` or `503`), or a transport error.
+`analysis` and `error` fields are a `result` oneof; branch on which is present
+and handle an absent result defensively. Network and HTTP failures are reported
+as the generic message `Insights request failed`. The SDK does not expose the
+HTTP status or transport details through this field; do not parse it to classify
+authentication, quota, or transient failures.
 
 How each platform reports a response-level error:
 
@@ -77,28 +79,15 @@ forever — see
 
 ## Response error status codes
 
-When a response carries an `error` (Surface 2), the message includes an
-HTTP status. Use it to decide whether to retry:
+The public `Insight.error` does **not** expose HTTP status codes. Your app cannot
+distinguish a server `401`, `429`, or `503` by parsing this string. Use typed SDK
+session errors when available and check credentials, account access, and credits
+in the [Developer Admin Portal](https://physiology.presagetech.com/auth/login).
 
-| Status | Meaning | Retry? |
-| --- | --- | --- |
-| `400` | Malformed request payload | No — fix the request |
-| `401` | API key or OAuth setup is missing or invalid | No — fix your credentials |
-| `403` | Key is not authorized for this resource | No — check account access |
-| `404` / `410` | The insights session expired | Retry |
-| `408` | The server timed out handling the request | Yes — back off and retry |
-| `429` | Quota or credits exhausted, or rate limited | Back off; if out of credits, top up |
-| `500` / `502` / `503` / `504` | Internal server error | Yes — retry with backoff |
-
-`4xx` statuses mean the request or account needs attention — retrying unchanged
-won't help, except `404` / `410`, which are safe to retry.
-`5xx` statuses are server-side and transient. An out-of-credits `429` is fixed by
-topping up in the [Developer Admin Portal](https://physiology.presagetech.com/auth/login).
-
-Not every failure has an HTTP status: a transport-level failure (connection
-refused, host unreachable, client-side timeout), or an error reporting that the
-server returned no analysis, also arrives as an `error` — treat both as
-transient and retry with backoff.
+For an otherwise healthy session, offer a bounded retry with backoff. If errors
+persist, stop retrying and show a recovery action or contact support. An error
+such as `No analysis in server response` is also delivered asynchronously;
+a null or absent insight from the service produces no callback instead.
 
 ## Common failure modes
 
@@ -108,10 +97,8 @@ transient and retry with backoff.
 | Prompt exceeds the size limit | 1 | `kProcessingFailed` / thrown | Shorten the prompt to **≤ 2048 bytes** (see [Writing prompts](writing-prompts.md#keep-in-mind)) |
 | No response sink registered | 1 | `kProcessingFailed` / thrown | Register the sink **before** the first request |
 | Can't reach server to establish the session | 1 | `kProcessingFailed` / thrown | Check connectivity and API key; safe to retry |
-| Network unavailable / server unreachable (after dispatch) | 2 | `error` with a transport message | Retry with backoff |
-| Request timed out | 2 | `error` (times out after ~30 s) | Retry with backoff |
-| Server returned an error status | 2 | `error` including an HTTP status | Look it up in [Response error status codes](#response-error-status-codes) |
-| Empty / insufficient metrics buffer | neither | On-demand request is sent prompt-only; auto-fired vitals wait for the first stable reading | Allow ~15 s of measurement to warm up the buffer |
+| Network or HTTP failure | 2 | Generic `Insights request failed` error | Check session/account state; use bounded retries (see below) |
+| No new measurements available | neither | On-demand request is sent prompt-only | Wait for new stable measurements before requesting again |
 | Nothing to analyze | neither | Sink is never called | Use a UI timeout (below); don't block indefinitely |
 
 ## Retry patterns and best practices
@@ -123,15 +110,13 @@ depends on the surface:
 - **Surface 1, `kInvalidState`** — do **not** retry blindly. Ensure a session is
   running (`Start()`) and only then request. Retrying against a stopped session
   will just fail again.
-- **Surface 1, `kProcessingFailed`** — usually transient (session or
-  connectivity). Make sure a response sink is registered, then retry once or
-  twice with a short delay.
-- **Surface 2, transient errors** (network unavailable, timeout, `5xx`, or an
-  error reporting no analysis was returned) — retry with **exponential backoff**.
-- **Surface 2, `429`** — back off aggressively; if it means credits are
-  exhausted rather than rate limiting, top up instead of retrying.
-- **Surface 2, permanent errors** (`400` bad request, `401`/`403` auth) — do
-  **not** retry as-is. Fix the prompt, API key, or account first.
+- **Surface 1, `kProcessingFailed`** — check the **2048-byte** prompt limit,
+  response-sink registration, session state, and connectivity before retrying.
+  An oversized prompt will not succeed unchanged.
+- **Surface 2** — check typed session errors and your account state where
+  available. Offer a small, bounded number of retries with exponential backoff;
+  do not retry indefinitely or infer retryability from the generic error text.
+  Fix invalid credentials or exhausted credits before another request.
 
 Additional practices:
 
@@ -140,8 +125,7 @@ Additional practices:
   repeated requests within a single session may not each produce a reply, so
   extra requests can waste quota without adding analyses.
 - **Always set a UI timeout.** A request can produce no response at all (the
-  "nothing to analyze" outcome above). A failed request resolves within ~30 seconds
-  via Surface 2, but a "nothing to analyze" result never calls back — so add your
+  "nothing to analyze" outcome above). A "nothing to analyze" result never calls back — so add your
   own pending-state timeout and clear the spinner.
 - **Correlate with the request ID.** Match the `request_id` on each `Insight`
   against the ID returned by your request so a late or failed reply updates the
@@ -193,30 +177,27 @@ before requesting.
 
 ### `RequestInsight` returns `kProcessingFailed` (or the call throws immediately)
 
-Either no response sink was registered, or the SDK couldn't reach the server to
-establish the session. Register your insight sink **before** the first request,
-verify network connectivity and that your API key is valid, then retry.
+Check that the prompt is at most **2048 bytes**, a response sink is registered,
+and the session is active. Verify network connectivity and that your API key is
+valid before retrying. A stopped session or oversized prompt needs correction.
 
 ---
 
-### A response's `error` includes an HTTP status
+### A response's `error` says `Insights request failed`
 
-Look the status up in [Response error status codes](#response-error-status-codes).
-In short: `4xx` means the request or account needs fixing (retrying unchanged
-won't help, except `404` / `410`), while `5xx`, transport failures, and errors
-reporting the server returned no analysis are transient — retry with backoff.
+This message covers network and HTTP failures without exposing their status.
+Check session errors, connectivity, and account access; use bounded retries as
+described in [Retry patterns and best practices](#retry-patterns-and-best-practices).
 
 ---
 
 ### No insight ever arrives
 
-Three benign causes, in order of likelihood: (1) the metrics buffer hasn't
-warmed up yet — the first auto-fired insight waits for a stable pulse rate,
-typically ~15 seconds after `Start()`; (2) no response sink was registered, so
-replies have nowhere to go — register it before starting; (3) the
-server had nothing to analyze and returned no result, so the sink was
-deliberately not called. Because (3) is silent, always back a pending request
-with a UI timeout.
+Confirm that the response sink was registered before starting and that the session
+is producing stable measurements. Initial pulse readings typically need about
+12 seconds, but that does not guarantee an insight. The service can also return
+no result, in which case no callback arrives. Always back a pending request with
+a UI timeout, and surface session errors instead of assuming silence is benign.
 
 > **Important:** LLM Insights are generated by a large language model and can be inaccurate, incomplete, or misleading — language models sometimes produce confident but false statements ("hallucinations"). Treat every insight as general wellness information, not medical advice, and confirm anything important before acting on it. The SDK metrics themselves are offered for general wellness and informational purposes only; they have not been cleared by the FDA and may not be used for medical diagnosis or treatment.
 

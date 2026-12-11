@@ -7,9 +7,10 @@ sidebarTitle: Headless Mode
 # Headless Mode (iOS)
 
 The SDK doesn't ship UI. `SmartSpectraSDK.shared` is observable — read its
-properties (`metrics`, `validationStatus`, `error`, `imageOutput`,
-`processingStatus`) directly from SwiftUI views and SwiftUI auto-tracks
-reads. Outside SwiftUI, use `withObservationTracking` and re-arm the
+properties (`metrics`, `validationStatus`, `metricStatuses`, `error`,
+`imageOutput`, `processingStatus`) directly from SwiftUI views and SwiftUI
+auto-tracks reads. `onMetricStatusChanged` also delivers each batch of
+per-metric status changes as a closure. Outside SwiftUI, use `withObservationTracking` and re-arm the
 observation after each change. The sample apps include a measurement UI;
 your own integration looks however you want.
 
@@ -19,6 +20,9 @@ Use this when you want to:
 - Build a custom measurement UI
 
 ## Use Your Own Camera or Video Source
+
+Start with [Camera Guidance](camera-guidance.md) for capture settings, frame
+orientation and timing requirements.
 
 Use this for a camera shared with another feature, or for frames decoded by your
 app. The demo app's [Video Testing sample](https://github.com/Presage-Security/SmartSpectra/blob/main/swift/samples/demo-app/VideoInput/VideoTestingView.swift)
@@ -80,7 +84,8 @@ delegate queue, so dispatch UI updates to the main actor.
 The host app owns its capture session, camera permissions, preview, and camera
 settings. Configure the capture connection to deliver upright pixels, or select
 a `FrameTransform` when calling `useCustomInput()`. Avoid applying the same
-rotation twice. Custom input itself requires no SDK camera permission or capture session;
+rotation twice. Frames must also be mirrored; see [Frame Mirroring](#frame-mirroring).
+Custom input itself requires no SDK camera permission or capture session;
 normal SDK authentication is still required.
 
 For a decoded video or another source, submit a pixel buffer with its timestamp:
@@ -112,6 +117,28 @@ Calling `useCamera(.default)` or selecting another custom input invalidates olde
 handles. Source selection is stopped-only and throws `.invalidState` during
 startup, measurement, or teardown. Stop the host's frame delivery before
 switching sources; the SDK does not stop the host's camera.
+
+## Frame Mirroring
+
+The SDK expects every frame in selfie view: horizontally mirrored, so the
+subject's left side appears on the left of the image. It does not detect or
+correct unmirrored frames; features that tell the subject's left from right
+depend on mirrored input.
+
+| Source | Frames the SDK receives |
+| --- | --- |
+| SDK camera (`useCamera`), front camera | Mirrored |
+| SDK camera (`useCamera`), back or external camera | Not mirrored yet |
+| Custom input (`useCustomInput`) | As submitted |
+
+With custom input, submit mirrored pixels, or have the SDK mirror them:
+
+```swift
+let input = try sdk.useCustomInput(frameTransform: .mirrorHorizontal)
+```
+
+The SDK camera has no transform option; for a back or external camera, capture
+it in your app and use custom input.
 
 ## Processing Status
 

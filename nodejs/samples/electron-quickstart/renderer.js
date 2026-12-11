@@ -6,9 +6,9 @@
 // Renderer entry point for the SmartSpectra Electron quickstart. Bundled
 // into dist/renderer.bundle.js by esbuild (see package.json#scripts.build).
 //
-// Two high-level toggles (Cardio, Face) layered on top of the always-on
-// Breathing bundle, plus four live line charts that grow as the metrics
-// buffer fills and persist after Stop.
+// Three high-level toggles (Cardio, Face, BMI) layered on top of the
+// always-on Breathing bundle, four live line charts that grow as the metrics
+// buffer fills and persist after Stop, and a per-metric status list.
 //
 // Replace API_KEY below with the value from your Presage developer
 // portal, or read it from a secure store of your choice.
@@ -19,6 +19,8 @@ const {
     SmartSpectraSDK,
     ProcessingStatus,
     ValidationCode,
+    MetricState,
+    MetricType,
     breathingMetrics,
     cardioMetrics,
     faceMetrics,
@@ -62,6 +64,11 @@ const els = {
     btnReset:          $('btn-reset'),
     cardioToggle:      $('m-cardio'),
     faceToggle:        $('m-face'),
+    bmiToggle:         $('m-bmi'),
+    bmiPanel:          $('readout-bmi-panel'),
+    readoutBmi:        $('readout-bmi'),
+    readoutBmiConf:    $('readout-bmi-confidence'),
+    metricStatusList:  $('metric-status-list'),
     panelPulseRate:    $('panel-pulse-rate'),
     panelArterial:     $('panel-arterial-pressure'),
 };
@@ -73,6 +80,12 @@ const STATUS_NAMES = Object.fromEntries(
 );
 const VALIDATION_NAMES = Object.fromEntries(
     Object.entries(ValidationCode).map(([k, v]) => [v, k.replace(/^k/, '')]),
+);
+const METRIC_STATE_NAMES = Object.fromEntries(
+    Object.entries(MetricState).map(([k, v]) => [v, k.replace(/^k/, '')]),
+);
+const METRIC_NAMES = Object.fromEntries(
+    Object.entries(MetricType).map(([k, v]) => [v, k]),
 );
 
 // Chart factory --------------------------------------------------------------
@@ -154,6 +167,62 @@ function clearCharts() {
     }
     els.readoutPulse.textContent     = '—';
     els.readoutBreathing.textContent = '—';
+    els.readoutBmi.textContent       = '—';
+    els.readoutBmiConf.textContent = '';
+    metricStatuses.clear();
+    renderMetricStatuses();
+}
+
+// Per-metric status ------------------------------------------------------------
+// Each 'metricStatus' event lists only the metrics whose status changed, so
+// keep the latest per metric. Cleared on Start and Reset; kept after Stop.
+const metricStatuses = new Map();
+
+function metricStatusClass(state) {
+    switch (state) {
+        case MetricState.kMeasuring:
+        case MetricState.kDone:          return 'ok';
+        case MetricState.kNeedsAction:   return 'warn';
+        case MetricState.kNotAuthorized:
+        case MetricState.kFailed:        return 'err';
+        default:                         return '';
+    }
+}
+
+// Short reasons for a Failed metric; the SDK's hint is a full sentence.
+const FAILURE_REASONS = {
+    [ValidationCode.kInsufficientValidInput]:      'not enough usable input',
+    [ValidationCode.kSignalQualityTooLow]:         'signal quality too low',
+    [ValidationCode.kResultBelowSupportedRange]:   'below the supported range',
+    [ValidationCode.kResultAboveSupportedRange]:   'above the supported range',
+    [ValidationCode.kCaptureTimedOut]:             'timed out',
+    [ValidationCode.kProcessingError]:             'processing error',
+};
+
+function renderMetricStatuses() {
+    const items = [...metricStatuses.values()]
+        .sort((a, b) => a.metric - b.metric)
+        .map((s) => {
+            let text = `${METRIC_NAMES[s.metric] ?? `Metric(${s.metric})`}: ` +
+                `${METRIC_STATE_NAMES[s.state] ?? `State(${s.state})`}`;
+            if (s.progress != null) text += ` ${Math.round(s.progress * 100)}%`;
+            const detail = s.state === MetricState.kNeedsAction ? s.validation.hint
+                : s.state === MetricState.kFailed ? FAILURE_REASONS[s.validation.code]
+                : '';
+            if (detail) text += ` — ${detail}`;
+            const li = document.createElement('li');
+            li.textContent = text;
+            li.className = metricStatusClass(s.state);
+            return li;
+        });
+    els.metricStatusList.replaceChildren(...items);
+}
+
+// BMI arrives once on 'metrics', before its status turns kDone. Show a whole number with
+// its confidence; `value` keeps one decimal.
+function showBmi(bmi) {
+    els.readoutBmi.textContent = String(Math.round(bmi.value));
+    els.readoutBmiConf.textContent = `(confidence ${Math.round(bmi.confidence)}/100)`;
 }
 
 // Hide / show the two cardio panels based on the toggle. The placeholder
@@ -184,6 +253,8 @@ function readRequestedMetrics() {
     const codes = [...breathingMetrics];
     if (els.cardioToggle.checked) codes.push(...cardioMetrics);
     if (els.faceToggle.checked)   codes.push(...faceMetrics);
+    // BMI is opt-in: never part of the default bundles.
+    if (els.bmiToggle.checked)    codes.push(MetricType.BMI);
     return codes;
 }
 
@@ -262,6 +333,7 @@ function handleMetrics(metrics) {
     if (br != null) els.readoutBreathing.textContent = br.toFixed(0);
     const pr = lastValue(metrics.cardio?.pulseRate);
     if (pr != null) els.readoutPulse.textContent = pr.toFixed(0);
+    if (metrics.bmi) showBmi(metrics.bmi);
 }
 
 function buildSdk() {
@@ -326,6 +398,11 @@ function buildSdk() {
         );
     });
 
+    sdk.on('metricStatus', (statuses) => {
+        for (const s of statuses) metricStatuses.set(s.metric, s);
+        renderMetricStatuses();
+    });
+
     // The windowed `metrics` event drives both the live numeric readouts
     // AND the growing chart lines (via per-event append to local
     // accumulator arrays inside handleMetrics).
@@ -364,6 +441,11 @@ function buildSdk() {
 function setTogglesEnabled(enabled) {
     els.cardioToggle.disabled = !enabled;
     els.faceToggle.disabled = !enabled;
+    els.bmiToggle.disabled = !enabled;
+}
+
+function applyBmiVisibility() {
+    els.bmiPanel.hidden = !els.bmiToggle.checked;
 }
 
 // UI handlers ----------------------------------------------------------------
@@ -433,10 +515,12 @@ els.btnStart.addEventListener('click', startMeasurement);
 els.btnStop.addEventListener('click',  stopMeasurement);
 els.btnReset.addEventListener('click', resetSession);
 els.cardioToggle.addEventListener('change', applyCardioVisibility);
+els.bmiToggle.addEventListener('change', applyBmiVisibility);
 
 // Initial layout — the two cardio panels start dimmed until the user
-// flips the Cardio toggle on.
+// flips the Cardio toggle on; the BMI readout follows its toggle.
 applyCardioVisibility();
+applyBmiVisibility();
 
 // Clean shutdown when the window closes so the main-process SDK joins its
 // worker threads before the Electron process tears the renderer down.

@@ -1,13 +1,14 @@
 # SmartSpectra Electron Quickstart
 
 A cross-platform Electron app that drives the SmartSpectra SDK from a
-renderer-side `MediaStream`. Two high-level toggles (Cardio, Face)
-layered on the always-on Breathing bundle, and four live line charts
+renderer-side `MediaStream`. Three high-level toggles (Cardio, Face, BMI)
+layered on the always-on Breathing bundle, four live line charts
 (breathing rate, breathing pleth waveform, pulse rate, arterial
 pressure trace) that grow as the metrics buffer fills during
-measurement and persist after Stop. Demonstrates the event surface
-(`streamAvailable`, `processingStatus`, `validationStatus`, `metrics`,
-`error`) and the start / stop / reset / destroy lifecycle.
+measurement and persist after Stop, and a per-metric status list.
+Demonstrates the event surface (`streamAvailable`, `processingStatus`,
+`validationStatus`, `metricStatus`, `metrics`, `error`) and the
+start / stop / reset / destroy lifecycle.
 
 The Metrics protobuf is decoded via the SDK's
 `@smartspectra/node-sdk/messages` subpath — the SDK ships the generated
@@ -182,6 +183,12 @@ stay together in that directory — no `PATH` plumbing needed.
    `require('@smartspectra/node-sdk/messages').decodeMetrics(buf)`, appends the
    breathing / cardio fields to renderer-side accumulators, and refreshes the
    four live charts plus the Heart Rate / Breathing numeric readouts.
+5. **Per-metric status** — each `metricStatus` event lists the metrics whose
+   status changed; the sample keeps the latest per metric (cleared on Start and
+   Reset) and shows its state, progress, and the hint to act on or why it failed.
+6. **BMI** — opt-in with the **BMI** toggle. Its one estimate arrives on
+   `metrics` as `bmi`, before BMI's status turns `kDone`; the readout shows it as
+   a whole number with its confidence, for example "27 kg/m² (confidence 57/100)".
 
 ## Troubleshooting
 

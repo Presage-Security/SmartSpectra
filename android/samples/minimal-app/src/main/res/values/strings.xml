@@ -34,6 +34,14 @@
     <string name="status_permission_required">Camera permission is required to start.</string>
     <string name="status_error">Error: %1$s</string>
     <string name="status_error_fallback">Unknown error</string>
+    <string name="bmi_switch">Request BMI (one estimate; keep shoulders and hips in view)</string>
+    <string name="bmi_value_format">%1$d kg/m² (confidence %2$d/100)</string>
+    <string name="failed_insufficient_input">not enough usable input</string>
+    <string name="failed_signal_quality">signal quality too low</string>
+    <string name="failed_below_range">below the supported range</string>
+    <string name="failed_above_range">above the supported range</string>
+    <string name="failed_timed_out">timed out</string>
+    <string name="failed_processing_error">processing error</string>
     <string name="toggle_start">Start</string>
     <string name="toggle_starting">Starting…</string>
     <string name="toggle_stop">Stop</string>

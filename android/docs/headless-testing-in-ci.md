@@ -27,7 +27,8 @@ Unlike the iOS SDK, the Android SDK does not decode the file itself. Your
 test supplies decoded frames (for example via `MediaMetadataRetriever`,
 as below, or `MediaCodec`) with strictly increasing microsecond timestamps
 from the clip. See [custom input](headless-mode.md#caller-owned-camera-and-custom-input)
-for lifecycle, frame ownership, orientation, and timing requirements.
+for lifecycle, frame ownership, orientation, and timing requirements. Frames
+must also be mirrored; see [frame mirroring](headless-mode.md#frame-mirroring).
 
 The earlier `setVideoInputEnabled` / `addVideoFrame` helpers remain
 testing-only and require `@OptIn(SmartSpectraTestingApi::class)`. The
@@ -146,47 +147,41 @@ class VideoMeasurementTest {
 
 If you don't have a recorded clip yet (or want a faster job on every push),
 skip the video calls entirely and keep the check at smoke level — no opt-in
-needed. This variant runs the normal camera path against the emulator's
-simulated feed, so it grants the `CAMERA` permission:
+needed. Select custom input without sending frames so the check does not
+depend on a camera or `CAMERA` permission:
 
 ```kotlin
-import android.Manifest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
-import com.presagetech.smartspectra.SmartSpectraException
+import com.presagetech.smartspectra.CameraSelection
 import com.presagetech.smartspectra.SmartSpectraSdk
 import kotlinx.coroutines.runBlocking
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HeadlessSmokeTest {
-    @get:Rule
-    val cameraPermission: GrantPermissionRule =
-        GrantPermissionRule.grant(Manifest.permission.CAMERA)
-
     @Test
     fun sdkInitializesHeadless() = runBlocking {
         val sdk = SmartSpectraSdk.shared
         sdk.config.apiKey =
             InstrumentationRegistry.getArguments().getString("smartspectraApiKey").orEmpty()
 
+        sdk.useCustomInput()
         try {
             sdk.start()
             sdk.stop()
-        } catch (e: SmartSpectraException) {
-            println("SmartSpectra reported: ${e.message}")
+        } finally {
+            sdk.reset()
+            sdk.useCamera(CameraSelection.Default)
         }
     }
 }
 ```
 
-The emulator's simulated camera feed has no real face in it, so don't assert
-on a measurement result here: `start()` returning at all — whether it
-succeeds or throws a typed `SmartSpectraException` — is the smoke signal
-that the SDK built, launched, and initialized correctly end to end.
+This checks SDK startup and shutdown without measuring a subject. Any thrown
+error fails the test; an authentication or configuration error is not a passing
+smoke result. Use the video-fed test to verify that real metrics are produced.
 
 ## The recorded video
 
@@ -268,9 +263,9 @@ jobs:
 
 ## Limitations
 
-- **No offline mode.** Like every SmartSpectra SDK, a measurement
-  authenticates against the SmartSpectra service, so the runner needs
-  network access.
+- **Network access.** These instructions use the standard online SDK
+  distribution, which authenticates against the SmartSpectra service. The
+  runner needs network access.
 - **Don't mix inputs.** Within one session, feed frames exclusively via
   the custom-input handle. Stop before selecting the camera again.
 - **Smoke, not accuracy.** A recorded-clip run confirms the integration and

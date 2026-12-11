@@ -40,7 +40,10 @@ dotnet run -c Release
 Then in the app: paste your API key and click **Start**. The webcam preview
 appears; keep your face centered and hold still. Status and validation hints
 update live, and the pulse / breathing-rate cards fill in as the measurement
-progresses. Click **Stop** to end.
+progresses. Each requested metric's status (state, progress, and the hint to
+act on, or why it failed) is listed below the cards. Tick **Request BMI** before
+Start for one body-mass index estimate, shown as a whole number with its confidence,
+for example "27 kg/m² (confidence 57/100)". Click **Stop** to end.
 
 ### Pre-release (RC) builds
 
@@ -54,7 +57,7 @@ dotnet build -c Release -p:SmartSpectraNetVersion=3.5.0-rc.2
 ## What this exercises
 
 `SmartSpectraSession.Create` → subscribe to `StatusChanged`, `ValidationChanged`,
-`MetricsReceived`, `ErrorOccurred` → `StartCustom` → push webcam frames with
+`MetricsReceived`, `MetricStatusChanged`, `ErrorOccurred` → `StartCustom` → push webcam frames with
 `SendFrame` → `Stop`/`Wait`/`Dispose`. Frames come from a WinRT
 `MediaFrameReader` (BGRA8), so there are no extra capture dependencies. See
 [`MainWindow.xaml.cs`](MainWindow.xaml.cs).

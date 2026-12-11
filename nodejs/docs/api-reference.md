@@ -55,19 +55,25 @@ await sdk.destroy();
   stop(): void
   ```
 
-  Request the session to stop. Idempotent.
+  Request the session to stop. Idempotent. Throws kInvalidState when BMI is requested, or inside an event handler while the session is starting or running: use stopAsync().
 
 - ```typescript
   stopAsync(): Promise<void>
   ```
 
-  Async variant of stop() — the native stop blocks until the pipeline drains; prefer this in event-loop-sensitive contexts.
+  Async variant of stop() — the native stop blocks until the pipeline drains; prefer this in event-loop-sensitive contexts. Resolves once the session has stopped, including a session that was already ending by itself.
 
 - ```typescript
   reset(): void
   ```
 
-  Rebuild after kError. Clears the source unless useCamera(selection, options) opted into retention. After typed selection, throws kInvalidState while stopAsync() is pending; await it before resetting.
+  Rebuild after kError. Clears the source unless useCamera(selection, options) opted into retention. After typed selection, throws kInvalidState while stopAsync() is pending; await it before resetting. Throws kInvalidState when BMI is requested, or inside an event handler while the session is starting, running or stopping: use resetAsync().
+
+- ```typescript
+  resetAsync(): Promise<void>
+  ```
+
+  Async variant of reset() — the native reset blocks until the pipeline drains; prefer this in event-loop-sensitive contexts.
 
 - ```typescript
   waitUntilComplete(timeoutMs?: number): boolean
@@ -129,6 +135,10 @@ await sdk.destroy();
 
 - ```typescript
   on(event: 'metrics',            callback: (buf: Buffer, timestampUs: number) => void): this
+  ```
+
+- ```typescript
+  on(event: 'metricStatus',       callback: (statuses: MetricStatus[], timestampUs: number) => void): this
   ```
 
 - ```typescript
@@ -226,6 +236,12 @@ await sdk.start();  // SDK acquires the camera + emits 'streamAvailable'
   Dispatch an on-demand insight prompt. Resolves with the request id assigned to it; the matching response arrives via the `'insight'` event with the same id.
 
 - ```typescript
+  checkDeviceReadiness(): Promise<DeviceReadinessResult>
+  ```
+
+  Run Device Readiness in the main process on the default camera, with this SDK's metrics and key. Refusals resolve as results, including a check while a measurement runs. A stream passed to `useMediaStream()` stays open: stop it first where two processes cannot share the camera.
+
+- ```typescript
   destroy(): void
   ```
 
@@ -241,6 +257,10 @@ await sdk.start();  // SDK acquires the camera + emits 'streamAvailable'
 
 - ```typescript
   on(event: 'metrics',            callback: (buf: Uint8Array, timestampUs: number) => void): this
+  ```
+
+- ```typescript
+  on(event: 'metricStatus',       callback: (statuses: MetricStatus[], timestampUs: number) => void): this
   ```
 
 - ```typescript
@@ -296,13 +316,13 @@ API key for server-validated auth.
 requestedMetrics?: number[]
 ```
 
-MetricType integer codes. Defaults to `breathingMetrics` (`MetricType.CHEST_BREATHING`, `MetricType.ABDOMEN_BREATHING`, `MetricType.BREATHING_RATE`) when omitted. Requesting an Unavailable metric (`MetricType.BREATHING_AMPLITUDE`, `MetricType.APNEA`, `MetricType.RESPIRATORY_LINE_LENGTH`, `MetricType.BASELINE`, `MetricType.INHALE_EXHALE_RATIO`) makes `start()` throw `kConfigurationFailed`.
+MetricType integer codes. Defaults to `breathingMetrics` (`MetricType.CHEST_BREATHING`, `MetricType.ABDOMEN_BREATHING`, `MetricType.BREATHING_RATE`) when omitted. Requesting an Unavailable metric (`MetricType.BREATHING_AMPLITUDE`, `MetricType.APNEA`, `MetricType.RESPIRATORY_LINE_LENGTH`, `MetricType.BASELINE`, `MetricType.INHALE_EXHALE_RATIO`) makes `start()` throw `kConfigurationFailed`. `MetricType.BMI` is never a default; request it explicitly.
 
 ```typescript
 enableAccumulatedOutput?: boolean
 ```
 
-Also emit an accumulated metrics packet at the end of each session.
+Also emit an accumulated metrics packet at the end of each session. It includes BMI's value when the session delivered one on 'metrics'.
 
 ```typescript
 logLevel?: SmartSpectraLogLevelValue
@@ -414,7 +434,7 @@ interface RendererSmartSpectraOptions extends SmartSpectraOptions
 sendTimeoutMs?: number
 ```
 
-Per-call timeout (ms) for renderer→main IPC roundtrips (start/stop/reset/requestInsight/configure). If the main process crashes or stalls, the pending call rejects with an `Error` whose `code` is `'SMARTSPECTRA_IPC_TIMEOUT'` instead of hanging the UI forever. Defaults to 30000; set to 0 to disable.
+Per-call timeout (ms) for renderer→main IPC roundtrips (start/stop/reset/requestInsight/configure). If the main process crashes or stalls, the pending call rejects with an `Error` whose `code` is `'SMARTSPECTRA_IPC_TIMEOUT'` instead of hanging the UI forever. Defaults to 30000, and 300000 for start/stop/reset, which can wait on model downloads or a BMI estimate; set to 0 to disable. `checkDeviceReadiness()` waits at least 120000.
 
 ## MediaStreamOptions
 
@@ -433,7 +453,7 @@ Spatial transform the SDK applies to every frame before processing, e.g. `FrameT
 Import from `@smartspectra/node-sdk`.
 Import from `@smartspectra/node-sdk/renderer`.
 
-Frame transform applied by the SDK to every pushed frame.
+Frame transform applied by the SDK to every pushed frame. Frames must be horizontally mirrored when processed (selfie view: the subject's left side appears on the left of the image). The SDK does not detect or correct unmirrored frames; select `kMirrorHorizontal` for a source that delivers them.
 
 - `readonly kNone: 0`
 - `readonly kRotate90CW: 1`
@@ -472,12 +492,29 @@ Processing lifecycle status. Integer values are stable across SDK versions.
 - `readonly kStopping: 4`
 - `readonly kError: 5`
 
+## ValidationStatus
+
+Import from `@smartspectra/node-sdk`.
+Import from `@smartspectra/node-sdk/renderer`.
+
+A readiness code and its human-readable hint; the hint is empty when the code is kOk.
+
+```typescript
+readonly code: ValidationCodeValue | (number & {})
+```
+
+Open: a newer native library may report a code not listed here.
+
+```typescript
+readonly hint: string
+```
+
 ## ValidationCode
 
 Import from `@smartspectra/node-sdk`.
 Import from `@smartspectra/node-sdk/renderer`.
 
-Measurement-readiness codes delivered via the 'validationStatus' event.
+Measurement-readiness codes delivered via the 'validationStatus' event and in each MetricStatus's `validation`. kShouldersNotVisible, kHipsNotVisible, kKneesNotVisible and the failure reasons (kInsufficientValidInput through kProcessingError, with kFailed) appear only in MetricStatus, never on 'validationStatus'.
 
 - `readonly kOk: 0`
 - `readonly kNoFaceFound: 1`
@@ -495,6 +532,45 @@ Measurement-readiness codes delivered via the 'validationStatus' event.
 - `readonly kFaceTooHigh: 15`
 - `readonly kFaceTooLow: 16`
 - `readonly kFaceNotForward: 17`
+- `readonly kFrameNotUpright: 24`
+- `readonly kShouldersNotVisible: 21`
+- `readonly kHipsNotVisible: 22`
+- `readonly kKneesNotVisible: 23`
+- `readonly kInsufficientValidInput: 25`
+- `readonly kSignalQualityTooLow: 26`
+- `readonly kResultBelowSupportedRange: 27`
+- `readonly kResultAboveSupportedRange: 28`
+- `readonly kCaptureTimedOut: 29`
+- `readonly kProcessingError: 30`
+
+## MetricStatus
+
+Import from `@smartspectra/node-sdk`.
+Import from `@smartspectra/node-sdk/renderer`.
+
+One requested metric's status, delivered via the 'metricStatus' event.
+
+```typescript
+readonly metric: MetricTypeValue
+```
+
+```typescript
+readonly state: MetricStateValue | (number & {})
+```
+
+Open: a newer native library may report a state not listed here.
+
+```typescript
+readonly validation: ValidationStatus
+```
+
+What to correct in kNeedsAction, or why the metric failed in kFailed; otherwise kOk.
+
+```typescript
+readonly progress?: number
+```
+
+0..1 of the current state's phase, only when known; absent means indeterminate.
 
 ## SmartSpectraErrorCode
 
@@ -660,6 +736,31 @@ Import from `@smartspectra/node-sdk/renderer`.
 export type ValidationCodeValue = typeof ValidationCode[keyof typeof ValidationCode];
 ```
 
+## MetricState
+
+Import from `@smartspectra/node-sdk`.
+Import from `@smartspectra/node-sdk/renderer`.
+
+What one requested metric needs from the user now, delivered via the 'metricStatus' event. Open to new values: handle unknown states with a default branch.
+
+- `readonly kPreparing: 1`
+- `readonly kMeasuring: 2`
+- `readonly kNeedsAction: 3`
+- `readonly kProcessing: 4`
+- `readonly kDone: 5`
+- `readonly kNotAuthorized: 6`
+- `readonly kUnsupported: 7`
+- `readonly kFailed: 8`
+
+## MetricStateValue
+
+Import from `@smartspectra/node-sdk`.
+Import from `@smartspectra/node-sdk/renderer`.
+
+```typescript
+export type MetricStateValue = typeof MetricState[keyof typeof MetricState];
+```
+
 ## SmartSpectraErrorCodeValue
 
 Import from `@smartspectra/node-sdk`.
@@ -701,6 +802,7 @@ MetricType integer codes accepted by `requestedMetrics`. Runtime values are gene
 - `readonly PULSE_RATE: 15`
 - `readonly ARTERIAL_PRESSURE_TRACE: 16`
 - `readonly HRV: 17`
+- `readonly BMI: 20`
 
 ## MetricTypeValue
 
@@ -763,6 +865,7 @@ readonly lensType: CameraLensType
 ## DeviceReadinessVerdict
 
 Import from `@smartspectra/node-sdk`.
+Import from `@smartspectra/node-sdk/renderer`.
 
 Device readiness. Pin the JS and native SDK versions together. Outcome for the configured SDK workload.
 
@@ -773,6 +876,7 @@ export type DeviceReadinessVerdict = 'ready' | 'limited' | 'blocked' | 'inconclu
 ## DeviceReadinessResult
 
 Import from `@smartspectra/node-sdk`.
+Import from `@smartspectra/node-sdk/renderer`.
 
 ```typescript
 readonly verdict: DeviceReadinessVerdict

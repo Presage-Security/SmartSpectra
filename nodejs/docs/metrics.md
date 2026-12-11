@@ -10,16 +10,19 @@ sidebarTitle: Configuring Metrics
 
 The Node.js SDK passes requested metric codes through to the native SmartSpectra C++ SDK. Omitting `requestedMetrics` uses the default breathing bundle: chest breathing, abdomen breathing, and breathing rate.
 
+For charts and numeric displays, see [Plotting Metrics](plotting-metrics.md).
+
 ## Metric Availability
 
 The breathing bundle and the default request contain chest breathing, abdomen
-breathing, and breathing rate. The five metrics below are **Unavailable**: the
-SDK does not produce them, requesting any of them makes `start()` fail with
+breathing, and breathing rate. The five metrics marked **Unavailable** below are
+not produced by the SDK: requesting any of them makes `start()` fail with
 `SmartSpectraErrorCode.kConfigurationFailed`, and the SDK log names the
 rejected metrics. Remove them from `requestedMetrics`.
 
 | Metric | Request value | Availability |
 | --- | --- | --- |
+| Body-mass index | `BMI` | Requested explicitly; in no bundle. See [Body-Mass Index](#body-mass-index) |
 | Breathing amplitude | `BREATHING_AMPLITUDE` | Unavailable |
 | Apnea detection | `APNEA` | Unavailable |
 | Respiratory line length | `RESPIRATORY_LINE_LENGTH` | Unavailable |
@@ -124,6 +127,7 @@ type Metrics = {
   eda?: Eda;
   face?: Face;
   cardio?: Cardio;
+  bmi?: Measurement;
 };
 
 type Cardio = {
@@ -155,3 +159,62 @@ type Face = {
 ```
 
 EDA Proxy may take longer to produce its first sample than breathing or cardio outputs. See [Data Types](../../docs/data-types.md) for the complete protobuf schema.
+
+## Body-Mass Index
+
+`MetricType.BMI` gives one body-mass index estimate per session. Request it explicitly; it is
+in no bundle. The estimate arrives once on `'metrics'` as `bmi` (`value` in kg/m² to one
+decimal, and `confidence` 0–100), before the `'metricStatus'` call that reports BMI as `kDone`.
+Show it as a whole number with its confidence, for example "Estimated BMI: 27 (confidence
+57/100)". An estimate below 16, or 35 or above, fails instead. Decode it with `decodeMetrics`
+from `@smartspectra/node-sdk/messages`, which returns the typed `Metrics` message.
+
+```typescript
+import { SmartSpectraSDK, MetricType } from '@smartspectra/node-sdk';
+import { decodeMetrics } from '@smartspectra/node-sdk/messages';
+
+const sdk = new SmartSpectraSDK({ apiKey: 'YOUR_API_KEY', requestedMetrics: [MetricType.BMI] });
+
+sdk.on('metrics', (buf) => {
+  const bmi = decodeMetrics(buf).bmi;
+  if (bmi) {
+    console.log(`Estimated BMI: ${Math.round(bmi.value)} (confidence ${Math.round(bmi.confidence)}/100)`);
+  }
+});
+```
+
+In a session that requests BMI, stop with `await sdk.stopAsync()`: `stop()` throws
+`kInvalidState`, because it would block the delivery of BMI's result. Reset with
+`await sdk.resetAsync()`: `reset()` throws `kInvalidState` too. Await `stopAsync()`
+before `resetAsync()`. `stopAsync()` delivers an estimate still being computed;
+`resetAsync()` discards it. A session requesting only BMI, or BMI next to metrics the
+plan denies, stops by itself once BMI is final; after that, `sendFrame()` throws
+`kInvalidState`.
+
+Inside an SDK event handler of a starting or running session, `stop()` and `reset()`
+throw `kInvalidState` for every session, and `reset()` also does while the session stops:
+use `stopAsync()` and `resetAsync()` there.
+
+## Per-Metric Status
+
+The `'metricStatus'` event reports what each requested metric needs from the user now. Each
+call lists only the metrics whose status changed; the first call of a run lists every
+requested metric. Keep the latest status per metric, and clear it before `start()` or
+`reset()`. Treat `state` and `validation.code` as open: handle unknown numbers with a
+`default` branch.
+
+```typescript
+import { MetricState, MetricType, type MetricStatus } from '@smartspectra/node-sdk';
+
+const statuses = new Map<number, MetricStatus>();
+sdk.on('metricStatus', (changes) => {
+  for (const status of changes) statuses.set(status.metric, status);
+  const bmi = statuses.get(MetricType.BMI);
+  if (bmi?.state === MetricState.kNeedsAction) console.log(bmi.validation.hint);
+});
+statuses.clear();
+sdk.start();
+```
+
+See [Per-Metric Status](../../docs/per-metric-status.md) for the states, validation codes,
+failure reasons and when a session ends by itself.

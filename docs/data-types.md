@@ -88,6 +88,7 @@ enum MetricType {
   PULSE_RATE = 15;
   ARTERIAL_PRESSURE_TRACE = 16;
   HRV = 17;
+  BMI = 20;
 }
 ```
 
@@ -104,6 +105,7 @@ enum MetricType {
 - `EDA_TRACE` -- EDA Proxy metrics
 - `FACE_LANDMARKS` -- Face metrics
 - `PULSE_RATE` -- Cardio metrics
+- `BMI` -- Body-mass index: one estimate per session from a seated capture of the head, shoulders and waist. Never requested by default. A device that cannot run BMI reports it as unsupported.
 
 ## RequestedMetrics
 
@@ -133,7 +135,7 @@ message Measurement {
 
 - `float` `value` -- The measured or estimated value
 - `bool` `stable` -- Whether the measurement is considered stable/reliable
-- `int64` `timestamp` -- Absolute timestamp at which the measurement was taken, in microseconds, since Linux epoch
+- `int64` `timestamp` -- Timestamp at which the measurement was taken, in microseconds on the input frame timeline. Custom input and file playback may use a relative timeline; do not assume Unix epoch
 
 ## DetectionStatus
 
@@ -151,7 +153,7 @@ message DetectionStatus {
 
 - `bool` `detected` -- Whether the feature/state was detected
 - `bool` `stable` -- Whether the detection is considered stable/reliable
-- `int64` `timestamp` -- Absolute timestamp at which the detection status was updated, in microseconds, since Linux epoch
+- `int64` `timestamp` -- Timestamp at which the detection status was updated, in microseconds on the input frame timeline. Custom input and file playback may use a relative timeline; do not assume Unix epoch
 
 ## MeasurementWithConfidence
 
@@ -171,7 +173,7 @@ message MeasurementWithConfidence {
 - `float` `value` -- The measured value
 - `bool` `stable` -- Whether the measurement is considered stable/reliable
 - `float` `confidence` -- Confidence score for the measurement, expressed as a percentage in the range [0.0, 100.0]
-- `int64` `timestamp` -- Absolute timestamp at which the measurement was taken, in microseconds, since Linux epoch
+- `int64` `timestamp` -- Timestamp at which the measurement was taken, in microseconds on the input frame timeline. Custom input and file playback may use a relative timeline; do not assume Unix epoch
 
 ## ExpressionType
 
@@ -232,7 +234,7 @@ message Expression {
 ```
 
 - `bool` `stable` -- Whether the detection is considered stable/reliable
-- `int64` `timestamp` -- Absolute timestamp at which the expression was detected, in microseconds, since Linux epoch
+- `int64` `timestamp` -- Timestamp at which the expression was detected, in microseconds on the input frame timeline. Custom input and file playback may use a relative timeline; do not assume Unix epoch
 - `repeated` [`ExpressionScore`](#expressionscore) `scores` -- Confidence distribution across all expression types
 
 ## Hrv
@@ -257,7 +259,7 @@ message Hrv {
 - `double` `mean_nn` -- mean normal-to-normal (NN) interval length
 - `double` `sdnn` -- Standard Deviation of normal-to-normal (NN) Intervals
 - `double` `baevsky` -- Baevsky's Stress Index: a measure of autonomic balance derived from the NN interval distribution, computed as `AMo / (2 * Mo * MxDMn)`. Reported without a unit, matching the HRV model card.
-- `int64` `timestamp` -- Absolute timestamp at which the HRV measurement was taken, in microseconds, since Linux epoch
+- `int64` `timestamp` -- Timestamp at which the HRV measurement was taken, in microseconds on the input frame timeline. Custom input and file playback may use a relative timeline; do not assume Unix epoch
 - `float` `confidence` -- Confidence score for the HRV measurement, expressed as a percentage in the range [0.0, 100.0]
 - `bool` `stable` -- Whether the HRV measurement is considered stable/reliable
 
@@ -298,9 +300,9 @@ message Breathing {
 }
 ```
 
-- `repeated` [`MeasurementWithConfidence`](#measurementwithconfidence) `rate` -- Respiratory rate measurements with confidence scores. `stable` marks confidence at or above the minimum accepted accuracy standard for breathing rate (+/-1 br/min), which corresponds to confidence >= 45; see the [breathing model card](https://presagetech.com/model-cards/breathing_model_card.html) for the confidence-to-error mapping.
-- `repeated` [`Measurement`](#measurement) `upper_trace` -- Chest breathing movement trace measurements. The trace has no confidence of its own; `stable` is inherited from the breathing rate verdict (>= 45); see the [breathing model card](https://presagetech.com/model-cards/breathing_model_card.html).
-- `repeated` [`Measurement`](#measurement) `lower_trace` -- Abdominal breathing movement trace measurements. The trace has no confidence of its own; `stable` is inherited from the breathing rate verdict (>= 45); see the [breathing model card](https://presagetech.com/model-cards/breathing_model_card.html).
+- `repeated` [`MeasurementWithConfidence`](#measurementwithconfidence) `rate` -- Respiratory rate measurements with confidence scores. `stable` is true at confidence >= 45. This threshold is not a per-reading accuracy guarantee. See the [breathing model card](https://presagetech.com/model-cards/breathing/) for aggregate validation errors at the reported confidence thresholds.
+- `repeated` [`Measurement`](#measurement) `upper_trace` -- Chest breathing movement trace measurements. The trace has no confidence of its own; `stable` is inherited from the breathing rate verdict (>= 45); see the [breathing model card](https://presagetech.com/model-cards/breathing/).
+- `repeated` [`Measurement`](#measurement) `lower_trace` -- Abdominal breathing movement trace measurements. The trace has no confidence of its own; `stable` is inherited from the breathing rate verdict (>= 45); see the [breathing model card](https://presagetech.com/model-cards/breathing/).
 - `repeated` [`Measurement`](#measurement) `amplitude` -- Unavailable: breathing amplitude. This field stays empty; requesting BREATHING_AMPLITUDE makes start fail with ConfigurationFailed.
 - `repeated` [`DetectionStatus`](#detectionstatus) `apnea` -- Unavailable: apnea (breathing cessation) detection. This field stays empty; requesting APNEA makes start fail with ConfigurationFailed.
 - `repeated` [`Measurement`](#measurement) `respiratory_line_length` -- Unavailable: respiratory line length. This field stays empty; requesting RESPIRATORY_LINE_LENGTH makes start fail with ConfigurationFailed.
@@ -325,7 +327,7 @@ message Landmarks {
 - `repeated` [`Point2dFloat`](#point2dfloat) `value` -- Array of 2D coordinate points representing facial landmarks
 - `bool` `stable` -- Whether the landmark detection is considered stable/reliable
 - `bool` `reset` -- Indicates whether the landmark set was reset (cannot be directly associated with previous set)
-- `int64` `timestamp` -- Absolute timestamp at which the landmarks were detected, in microseconds, since Linux epoch
+- `int64` `timestamp` -- Timestamp at which the landmarks were detected, in microseconds on the input frame timeline. Custom input and file playback may use a relative timeline; do not assume Unix epoch
 
 ## Face
 
@@ -373,9 +375,9 @@ message Cardio {
 }
 ```
 
-- `repeated` [`MeasurementWithConfidence`](#measurementwithconfidence) `pulse_rate` -- Heart rate measurements with confidence scores. `stable` marks confidence at or above the minimum accepted accuracy standard for heart rate (+/-3 bpm), which corresponds to confidence >= 40; see the [arterial pressure model card](https://presagetech.com/model-cards/arterial_pressure_model_card.html) for the confidence-to-error mapping. Heart rate is derived from the same signal.
-- `repeated` [`MeasurementWithConfidence`](#measurementwithconfidence) `arterial_pressure_trace` -- Arterial pressure trace (uncalibrated, unitless) measurements with confidence scores. `stable` uses the same threshold as heart rate -- the minimum accepted accuracy standard (+/-3 bpm), confidence >= 40 -- since both derive from the arterial pressure signal; see the [arterial pressure model card](https://presagetech.com/model-cards/arterial_pressure_model_card.html).
-- `repeated` [`Hrv`](#hrv) `hrv` -- Heart rate variability measurements with confidence scores. `stable` marks confidence at or above the minimum accepted accuracy standard for HRV (+/-5 ms), which corresponds to confidence >= 50; see the [HRV model card](https://presagetech.com/model-cards/hrv_model_card.html) for the confidence-to-error mapping.
+- `repeated` [`MeasurementWithConfidence`](#measurementwithconfidence) `pulse_rate` -- Pulse rate measurements with confidence scores. `stable` is true at confidence >= 40. This threshold is not a per-reading accuracy guarantee. See the [pulse rate model card](https://presagetech.com/model-cards/pulse-rate/) for aggregate validation errors at the reported confidence thresholds.
+- `repeated` [`MeasurementWithConfidence`](#measurementwithconfidence) `arterial_pressure_trace` -- Arterial pressure trace (uncalibrated, unitless) measurements with confidence scores. `stable` is true at confidence >= 40. Pulse rate error statistics do not describe waveform amplitude error. See the [arterial pressure model card](https://presagetech.com/model-cards/pulse-rate/) for waveform validation results.
+- `repeated` [`Hrv`](#hrv) `hrv` -- Heart rate variability measurements with confidence scores. `stable` is true at confidence >= 50. Mean NN, RMSSD, and SDNN have separate validation errors; the threshold does not guarantee any individual metric is within 5 ms of its reference. See the [HRV model card](https://presagetech.com/model-cards/hrv/) for metric-specific aggregate validation errors.
 
 ## Metrics
 
@@ -389,6 +391,7 @@ message Metrics {
   Eda eda = 3;
   Face face = 4;
   Cardio cardio = 5;
+  MeasurementWithConfidence bmi = 6;
 }
 ```
 
@@ -396,6 +399,7 @@ message Metrics {
 - [`Eda`](#eda) `eda` -- EDA Proxy (electrodermal activity) measurements. Note: processing needs to run for over 35 seconds to generate the first EDA Proxy result.
 - [`Face`](#face) `face` -- Facial analysis results
 - [`Cardio`](#cardio) `cardio` -- Cardiovascular measurements (pulse rate, arterial pressure, HRV)
+- [`MeasurementWithConfidence`](#measurementwithconfidence) `bmi` -- Body-mass index, set once per session when BMI is requested and estimated; the per-metric status reports why there is none. `value` is kg/m^2, rounded to one decimal, from 16 up to but not including 35; an estimate outside that range is FAILED with RESULT_BELOW_SUPPORTED_RANGE or RESULT_ABOVE_SUPPORTED_RANGE and has no value. `confidence` is the chance, in percent, that the true BMI is within 1.8 kg/m^2 of `value`; it depends only on the estimate, so it does not judge one capture. `stable` is true; `timestamp` is that of the frame on which the estimate was ready, or of the last frame if it was ready only after the frames ended.
 
 ## Point2dInt32
 

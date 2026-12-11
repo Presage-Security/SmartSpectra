@@ -12,7 +12,7 @@ no native addon, no `binding.gyp`, no `electron-rebuild`, no `node-gyp`.
 
 ## Start here
 
-- Electron sample: [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/main/nodejs/samples/electron-quickstart)
+- Electron sample: [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/rc/nodejs/samples/electron-quickstart)
 - API reference: <https://presagetech.com/docs/smartspectra-sdk/nodejs/api-reference>
 - Device Readiness: [check readiness and handle results](docs/device-readiness.md)
 - Metrics guide: <https://presagetech.com/docs/smartspectra-sdk/nodejs/metrics>
@@ -110,9 +110,12 @@ the missing package.
   directly with `useCamera(CameraSelection.default)`.
 - Headless or server-side Node process with host-provided frames: use
   `useCustomInput()` / `sendFrame()`.
-- Runnable reference app: [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/main/nodejs/samples/electron-quickstart)
+- Runnable reference app: [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/rc/nodejs/samples/electron-quickstart)
 
 ## Camera Quickstart
+
+See [Camera Guidance](docs/camera-guidance.md) for capture settings, custom input
+and Electron stream responsibilities.
 
 > The snippets below are ES modules (`import` + top-level `await`) — save them as `.mjs`, or
 > set `"type": "module"` in your `package.json`. In a CommonJS project, use `require()` and
@@ -132,6 +135,8 @@ sdk.on('validationStatus', (code, ts, hint) =>
 sdk.on('metrics', (buf, ts) => {
   console.log('Metrics at', ts, 'µs:', decodeMetrics(buf));
 });
+sdk.on('metricStatus', (statuses, ts) =>
+  console.log('Metric status:', statuses, 'at', ts, 'µs'));
 sdk.on('error', (code, message, retryable) =>
   console.error('SmartSpectra error', code, message, 'retryable=', retryable));
 
@@ -185,6 +190,38 @@ sdk.start();
 sdk.sendFrame(rgbBuf, width, height, width * 3, PixelFormat.kRGB, captureTsUs);
 ```
 
+## Frame Mirroring
+
+The SDK expects every frame in selfie view: horizontally mirrored, so the
+subject's left side appears on the left of the image. It does not detect or
+correct unmirrored frames; features that tell the subject's left from right
+depend on mirrored input.
+
+| Source | Frames the SDK receives |
+| --- | --- |
+| `useCamera()`, built-in macOS camera | Mirrored |
+| `useCamera()`, external (USB) macOS camera | Not mirrored yet |
+| `useCamera()` on Linux or Windows | Not mirrored yet |
+| `useFile()` | As recorded |
+| `useCustomInput()` | As submitted |
+| Electron renderer (`useMediaStream()` or the default stream) | As delivered; camera streams are not mirrored |
+
+For a source that is not mirrored, pass `FrameTransform.kMirrorHorizontal`:
+
+```ts
+import { CameraSelection, FrameTransform } from '@smartspectra/node-sdk';
+
+sdk.useCamera(CameraSelection.default, { frameTransform: FrameTransform.kMirrorHorizontal });
+sdk.useFile('./face.mp4', { frameTransform: FrameTransform.kMirrorHorizontal });
+sdk.useCustomInput(FrameTransform.kMirrorHorizontal);
+
+// Electron renderer:
+sdk.useMediaStream(stream, { frameTransform: FrameTransform.kMirrorHorizontal });
+```
+
+In the Electron renderer the transform is set through `useMediaStream()`; to
+mirror the default camera, acquire the stream yourself and pass it.
+
 ## API reference
 
 The full API — `SmartSpectraSDK` constructor options, methods, events, error
@@ -197,8 +234,8 @@ For natural-language analysis of the measured vitals, see the
 
 ## Electron integration
 
-Runnable sample at [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/main/nodejs/samples/electron-quickstart).
-See its [README](https://github.com/Presage-Security/SmartSpectra/blob/main/nodejs/samples/electron-quickstart/README.md).
+Runnable sample at [electron-quickstart](https://github.com/Presage-Security/SmartSpectra/tree/rc/nodejs/samples/electron-quickstart).
+See its [README](https://github.com/Presage-Security/SmartSpectra/blob/rc/nodejs/samples/electron-quickstart/README.md).
 
 The package ships these entry points:
 
@@ -284,10 +321,11 @@ MessagePort. Graph callbacks flow back through the same port.
 
 Each control call (`start` / `stop` / `reset` / `requestInsight`) waits for
 an ack from the main process. If the main process crashes or stalls, the
-call rejects after `sendTimeoutMs` (default `30000`) with an `Error` whose
-`code` is `'SMARTSPECTRA_IPC_TIMEOUT'`, so the UI surfaces "main process
-unresponsive" instead of hanging forever. Pass `sendTimeoutMs` to the
-constructor to tune it, or `0` to disable.
+call rejects after `sendTimeoutMs` (default `30000`; `300000` for `start`,
+`stop` and `reset`, which can wait on model downloads or a BMI estimate)
+with an `Error` whose `code` is `'SMARTSPECTRA_IPC_TIMEOUT'`, so the UI
+surfaces "main process unresponsive" instead of hanging forever. Pass
+`sendTimeoutMs` to the constructor to tune it, or `0` to disable.
 
 ### Preload
 

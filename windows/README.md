@@ -113,6 +113,45 @@ session.Stop();
 session.Wait(timeoutMs: 5000);
 ```
 
+## Frame Mirroring
+
+The SDK expects every frame in selfie view: horizontally mirrored, so the
+subject's left side appears on the left of the image. It does not detect or
+correct unmirrored frames; features that tell the subject's left from right
+depend on mirrored input.
+
+- `StartCustom`: send mirrored frames, or pass `FrameTransform.MirrorHorizontal`
+  to have the SDK mirror them.
+- `RunFile`: no transform is applied, so the video must already be mirrored.
+
+## Device Readiness
+
+Check whether the device can support the configured metrics before starting a
+measurement:
+
+```csharp
+using var session = SmartSpectraSession.Create(config);
+
+var result = await session.CheckDeviceReadinessAsync(cancellationToken);
+Console.WriteLine(result.Reason);
+if (result.Verdict == DeviceReadinessVerdict.Ready)
+{
+    // Offer to start a measurement.
+}
+```
+
+The check opens the default camera; it does not use `RunFile` or `StartCustom`
+input. Stop your app's own capture from that camera first. Run it while no
+measurement is active. Refusals complete as a result rather than an exception:
+for example, a missing API key is `Blocked`, and a check while a measurement
+runs is `Inconclusive`. Cancelling the token or disposing the session ends the
+check early with an `Inconclusive` result. If the reason asks you to reset the
+SDK, dispose the session and create a new one.
+
+Use `Verdict` for application decisions and display `Reason` as text. See
+[Device Readiness](../docs/device-readiness.md) for verdict meanings and
+telemetry.
+
 ## API Reference
 
 ### `SmartSpectraConfig`
@@ -136,6 +175,7 @@ not public.
 | `StatusChanged` | `ProcessingStatus` | Graph lifecycle state |
 | `ValidationChanged` | `(ValidationCode code, string hint, long timestampUs)` | Face / imaging readiness |
 | `MetricsReceived` | `(Metrics metrics, long timestampUs)` | Serialized protobuf metrics decoded into managed types |
+| `MetricStatusChanged` | `(IReadOnlyList<MetricStatus> changes, long timestampUs)` | Per-metric status: only the metrics whose status changed, or every requested metric in a run's first batch |
 | `ErrorOccurred` | `SmartSpectraError` | Runtime error |
 | `FrameDisposed` | `(bool sent, long timestampUs)` | Custom-input frame acceptance result |
 
@@ -149,6 +189,7 @@ SmartSpectraError SendFrame(ReadOnlySpan<byte> data, int width, int height,
     int strideBytes, PixelFormat pixelFormat, long timestampUs);
 void Stop();
 bool Wait(int timeoutMs = -1);
+Task<DeviceReadinessResult> CheckDeviceReadinessAsync(CancellationToken cancellationToken = default);
 ```
 
 ### Error handling
@@ -171,6 +212,11 @@ itself returns `ProcessingFailed`, as for every error that ends a run. From
 start; do not restart automatically. A `SendFrame` that meets the stop returns
 the same code.
 
+`MetricNotAuthorized` (13) means the API key's plan denies every metric the
+session requested, so the session ended. `ErrorOccurred` delivers it, its message
+names the denied metrics, and it is not retryable: check the API key's plan, then
+start a new session.
+
 `Create` throws `SmartSpectraException` on failure (wrapping a
 `SmartSpectraError` exposed via the `Error` property) instead of returning
 it. `Wait` throws on an unexpected native status; a timeout simply returns
@@ -180,12 +226,32 @@ it. `Wait` throws on an unexpected native status; a timeout simply returns
 
 `MetricsReceived` uses `Presage.SmartSpectra.Metrics` from
 `SmartSpectra.Net.Protos`. It has the same protobuf fields as the native SDK:
-`Breathing`, `Cardio`, `Face`, and `Eda`.
+`Breathing`, `Cardio`, `Face`, `Eda`, and `Bmi`. `Bmi` is a
+`MeasurementWithConfidence` set once per session when BMI (`MetricType` 20) is
+requested and estimated; its `Value` is kg/m², rounded to one decimal, its
+`Confidence` is 0–100, and it arrives before the `MetricStatusChanged` batch
+that reports BMI as `Done`. Show it as a whole number with its confidence, for
+example "Estimated BMI: 27 (confidence 57/100)". An estimate below 16, or 35 or
+above, fails instead. `Stop` and disposing the session wait for an
+estimate already being computed; `Stop` delivers it.
+
+### Per-metric status
+
+Each `MetricStatus` carries `Metric`, `State` (a `MetricState`), `Validation`
+(a `ValidationStatus` with `Code` and `Hint`) and `Progress` (0 to 1 of the
+current state's phase, or `null` when indeterminate). `MetricState` and
+`ValidationCode` are open to new values: handle unknown ones with a default
+branch. A session requesting only BMI stops by itself once BMI is final; once
+it has, `SendFrame` returns
+`InvalidState` and `ErrorOccurred` does not fire. See
+[Per-Metric Status](../docs/per-metric-status.md) for the states, validation
+codes, failure reasons and session rules.
 
 ### Enums
 
-`ProcessingStatus`, `ValidationCode`, `SmartSpectraErrorCode`,
+`ProcessingStatus`, `ValidationCode`, `MetricState`, `SmartSpectraErrorCode`,
 `FrameTransform`, and `PixelFormat` mirror the native C++ integer values.
+`DeviceReadinessVerdict` is `Ready`, `Limited`, `Blocked`, or `Inconclusive`.
 
 ## Package Layout
 
@@ -198,7 +264,7 @@ SmartSpectra.Net.<version>.nupkg
 ├── runtimes/win-x64/native/
 │   ├── smartspectra.dll
 │   ├── smartspectra_capi.dll
-│   └── opencv_world4100.dll
+│   └── opencv_world4130.dll
 └── build/
     └── SmartSpectra.Net.targets
 ```
