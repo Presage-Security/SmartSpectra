@@ -93,7 +93,7 @@ Once your first build runs:
 - [Redistribute SmartSpectra on Linux](../docs/redistribute_smartspectra_on_linux.md) — bundle the published Linux SDK tarball into your own `.deb`
 - [Migration guide](docs/migration-guide.md) — upgrading from v1.x or v2.x
 - [API reference](docs/api-reference.md)
-- [LLM Insights](docs/llm-insights.md) — natural-language analysis of the measured vitals from an LLM, on request
+- [LLM Insights API](docs/llm-insights.md) and [SDK Privacy Policy §4.2, Measurements and Insights](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2)
 
 ## Logging
 

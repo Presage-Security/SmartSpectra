@@ -106,6 +106,25 @@ HudLayout GetHudLayout(bool portrait_mode) {
     return {1260, 400, 10, 910};
 }
 
+// The HUD is laid out in fixed pixels, so a small video is first scaled up to fit this
+// canvas and the rest is padded, instead of the overlay running off the frame.
+cv::Size MinDisplaySize(bool portrait_mode) {
+    return portrait_mode ? cv::Size(720, 1280) : cv::Size(1280, 720);
+}
+
+void FitToMinDisplaySize(cv::Mat& frame, const cv::Size& min_size) {
+    if (frame.cols >= min_size.width && frame.rows >= min_size.height) return;
+    const double scale = std::min(static_cast<double>(min_size.width) / frame.cols,
+                                  static_cast<double>(min_size.height) / frame.rows);
+    if (scale > 1.0) {
+        cv::resize(frame, frame, cv::Size(), scale, scale, cv::INTER_LINEAR);
+    }
+    const int pad_x = std::max(0, min_size.width - frame.cols);
+    const int pad_y = std::max(0, min_size.height - frame.rows);
+    cv::copyMakeBorder(frame, frame, pad_y / 2, pad_y - pad_y / 2, pad_x / 2, pad_x - pad_x / 2,
+                       cv::BORDER_CONSTANT, cv::Scalar(45, 45, 45));
+}
+
 template <typename T>
 std::vector<spectra::gui::TraceSample> ToTraceSamples(
     const google::protobuf::RepeatedPtrField<T>& values) {
@@ -469,6 +488,7 @@ int main(int argc, char** argv) {
     cv::Mat frame;
     bool running = true;
     bool session_failed = false;
+    bool session_ended_reported = false;
     while (running) {
         const auto status = smart_spectra.GetStatus();
         if (status == spectra::ProcessingStatus::kError) {
@@ -476,15 +496,18 @@ int main(int argc, char** argv) {
             break;
         }
 
-        // Headless has no key handler: exit once the session ends (by itself or at EOF).
-        if (headless) {
-            const bool terminal = status != spectra::ProcessingStatus::kStarting &&
-                                  status != spectra::ProcessingStatus::kRunning &&
-                                  status != spectra::ProcessingStatus::kStopping;
-            if (terminal) {
-                running = false;
-                break;
-            }
+        // The session ends by itself once every requested metric is final, or at end of file.
+        const bool session_ended = status != spectra::ProcessingStatus::kStarting &&
+                                   status != spectra::ProcessingStatus::kRunning &&
+                                   status != spectra::ProcessingStatus::kStopping;
+        // Headless has no key handler: exit once the session ends.
+        if (headless && session_ended) {
+            running = false;
+            break;
+        }
+        if (session_ended && !session_ended_reported) {
+            session_ended_reported = true;
+            std::cout << "Session complete. Press 'q' to close the window.\n";
         }
         // Display frames come from OnVideoOutput callback for both camera and file
         {
@@ -500,6 +523,8 @@ int main(int argc, char** argv) {
             continue;
         }
 
+
+        if (!headless) FitToMinDisplaySize(frame, MinDisplaySize(portrait_mode));
 
         // HUD rendering on display frame (lock shared with callback threads)
         if (enable_hud) {
@@ -583,6 +608,26 @@ int main(int argc, char** argv) {
         if (headless) {
             std::this_thread::sleep_for(std::chrono::milliseconds(interframe_delay));
         } else {
+            if (session_ended && frame.channels() == 3) {
+                // The frame no longer updates: gray it out and say why in the middle.
+                cv::Mat gray;
+                cv::cvtColor(frame, gray, cv::COLOR_BGR2GRAY);
+                cv::cvtColor(gray, frame, cv::COLOR_GRAY2BGR);
+                const std::string message = "Session complete. Press 'q' to close.";
+                const double scale = 0.9;
+                const int thickness = 2, pad = 16;
+                int baseline = 0;
+                const cv::Size text = cv::getTextSize(message, cv::FONT_HERSHEY_SIMPLEX, scale,
+                                                      thickness, &baseline);
+                const cv::Point origin((frame.cols - text.width) / 2,
+                                       (frame.rows + text.height) / 2);
+                const cv::Rect box(origin.x - pad, origin.y - text.height - pad,
+                                   text.width + 2 * pad, text.height + baseline + 2 * pad);
+                cv::rectangle(frame, box & cv::Rect(0, 0, frame.cols, frame.rows),
+                              cv::Scalar(30, 30, 30), cv::FILLED);
+                cv::putText(frame, message, origin, cv::FONT_HERSHEY_SIMPLEX, scale,
+                            cv::Scalar(255, 255, 255), thickness, cv::LINE_AA);
+            }
             cv::imshow("SmartSpectra", frame);
             char key = cv::waitKey(interframe_delay) & 0xFF;
             switch (key) {

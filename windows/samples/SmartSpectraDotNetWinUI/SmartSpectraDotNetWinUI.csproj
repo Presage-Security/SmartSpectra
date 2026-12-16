@@ -41,11 +41,8 @@
          README's plain `dotnet build`/`dotnet run` commands work. -->
     <EnableMsixTooling>true</EnableMsixTooling>
 
-    <!-- Version of the published SmartSpectra.Net package to consume from the
-         feed (see nuget.config). Override on the command line to pull a
-         different release, e.g.:
-           dotnet build -p:SmartSpectraNetVersion=3.4.0 -->
-    <SmartSpectraNetVersion Condition="'$(SmartSpectraNetVersion)' == ''">3.4.0</SmartSpectraNetVersion>
+    <!-- Each release tag uses its matching package from nuget.config. -->
+    <SmartSpectraNetVersion Condition="'$(SmartSpectraNetVersion)' == ''">3.6.0-rc.3</SmartSpectraNetVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -55,7 +52,7 @@
          SmartSpectra.Net.targets in the package copies the native runtime DLLs
          (smartspectra.dll, smartspectra_capi.dll, opencv_world*.dll) to the
          output directory automatically. -->
-    <PackageReference Include="SmartSpectra.Net" Version="$(SmartSpectraNetVersion)" />
+    <PackageReference Include="SmartSpectra.Net" Version="[$(SmartSpectraNetVersion)]" />
   </ItemGroup>
 
 </Project>

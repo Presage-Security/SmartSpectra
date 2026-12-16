@@ -6,18 +6,20 @@ sidebarTitle: LLM Insights
 
 # Node.js LLM Insights
 
-Platform-specific usage for the Node.js SDK (`@smartspectra/node-sdk`). For what
-LLM Insights are, the request/response model, required metrics, and the privacy
-notice, see the [LLM Insights overview](../../docs/llm-insights/index.md).
+Use the `insight` event and `requestInsight` in Node.js or Electron.
+See the [LLM Insights overview](../../docs/llm-insights/index.md) for the common API
+and the SmartSpectra SDK Privacy Policy for
+[measurements and Insights (§4.2)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2) and
+[AI Insights (§7)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-7).
 
-The main-process (`@smartspectra/node-sdk`) and Electron renderer
-(`@smartspectra/node-sdk/renderer`) entry points expose the same API; only the
-call/return shapes differ (noted below).
+The main process (`@smartspectra/node-sdk`) returns the request ID directly.
+The Electron renderer (`@smartspectra/node-sdk/renderer`) returns a promise.
 
-## Enable the required metrics
+## Configure metrics
 
-Insights summarize the buffered vitals, so breathing (the default set) and
-cardio must both be active. Select them via `requestedMetrics`:
+The breathing bundle includes breathing rate. The cardio bundle adds pulse
+rate and heart rate variability (HRV). Set `requestedMetrics` to include both bundles
+to measure all three.
 
 ```js
 import { SmartSpectraSDK, breathingMetrics, cardioMetrics } from '@smartspectra/node-sdk';
@@ -33,17 +35,14 @@ waveform. Omitting `requestedMetrics` measures breathing only.
 
 ## Request an insight
 
-Call `requestInsight` on a configured session. It returns the request ID used to
-correlate the asynchronous response:
+Call `requestInsight` during a running session. Save the request ID to match
+the asynchronous response.
 
 ```js
 // main process:      requestInsight(text: string): number
 // renderer process:  requestInsight(text: string): Promise<number>
 const requestId = sdk.requestInsight('Summarize my current vital signs and flag anything unusual.'); // await in the renderer
 ```
-
-The prompt is combined with the latest buffered metrics when they exist,
-otherwise sent prompt-only.
 
 ## Receive responses
 
@@ -75,14 +74,9 @@ and `error` are a `result` oneof (exactly one is set), with `requestId`,
 `type` == `INSIGHT_TYPE_VITALS`, so correlate on-demand replies via `requestId`,
 not `type`.
 
-Automatic insights depend on stable metric availability and service responses;
-there is no fixed time-to-first-insight guarantee. See
-[Measurement Quality](../../docs/measurement-quality.md) for approximate metric
-startup times. On-demand requests use new measurements when available and may
-be prompt-only even after an earlier insight. Waiting a fixed 15 seconds does
-not guarantee physiology will accompany a request. The service may return no
-insight for a request, in which case no insight callback or observable update
-is delivered. See the [Insights overview](../../docs/llm-insights/index.md).
+Check [measurement quality](../../docs/measurement-quality.md) before asking
+about a specific metric. A fixed delay cannot guarantee a reading. If a request
+produces no insight, the SDK emits no `insight` event.
 
 ## See also
 

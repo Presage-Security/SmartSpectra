@@ -23,15 +23,13 @@ app automatically, so there is no manual `PATH`/xcopy step.
 
 ## Build & run
 
-The feeds are already configured in [`nuget.config`](nuget.config) (the Presage
-stable + RC feeds, plus nuget.org for the Windows App SDK).
+Use the sample from the Git tag for your SDK version. The project pins the
+matching `SmartSpectra.Net` package, including on release candidates.
+[`nuget.config`](nuget.config) includes both Presage feeds and nuget.org.
 
 ```powershell
 # From this directory:
 dotnet build -c Release
-
-# Pin a specific published version (default is the stable release in the .csproj):
-dotnet build -c Release -p:SmartSpectraNetVersion=3.4.0
 
 # Run
 dotnet run -c Release
@@ -45,14 +43,8 @@ act on, or why it failed) is listed below the cards. Tick **Request BMI** before
 Start for one body-mass index estimate, shown as a whole number with its confidence,
 for example "27 kg/m² (confidence 57/100)". Click **Stop** to end.
 
-### Pre-release (RC) builds
-
-The RC feed (`SmartSpectra-RC`) is wired in `nuget.config`. To use an RC build,
-point the version at one, e.g.:
-
-```powershell
-dotnet build -c Release -p:SmartSpectraNetVersion=3.5.0-rc.2
-```
+To test a different compatible package, pass `-p:SmartSpectraNetVersion=<version>`
+to both commands. Older releases may lack APIs used by this sample.
 
 ## What this exercises
 

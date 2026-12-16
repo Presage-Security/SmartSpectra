@@ -6,14 +6,17 @@ sidebarTitle: LLM Insights
 
 # C++ LLM Insights
 
-Platform-specific usage for the C++ SDK. For what LLM Insights are, the
-request/response model, required metrics, and the privacy notice, see the
-[LLM Insights overview](../../docs/llm-insights/index.md).
+Use `SetOnInsight` to receive responses and `RequestInsight` to ask a question.
+See the [LLM Insights overview](../../docs/llm-insights/index.md) for the common API
+and the SmartSpectra SDK Privacy Policy for
+[measurements and Insights (§4.2)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2) and
+[AI Insights (§7)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-7).
 
-## Enable the required metrics
+## Configure metrics
 
-Insights summarize the buffered vitals, so breathing (the default set) and
-cardio must both be active:
+The breathing bundle includes breathing rate. The cardio bundle adds pulse
+rate and heart rate variability (HRV). Add both bundles to `SmartSpectraConfig`
+to measure all three.
 
 ```cpp
 spectra::SmartSpectraConfig config;
@@ -68,11 +71,11 @@ if (const auto err = smart_spectra.RequestInsight("Summarize my current vital si
 }
 ```
 
-- `text` — the prompt. Combined with the latest buffered metrics when they exist,
-  otherwise sent prompt-only.
+- `text` — the prompt.
 - `out_request_id` — if non-null, receives the request ID for correlation.
-- Returns `kInvalidState` (no active session) or `kProcessingFailed` (dispatch
-  failed — e.g. no insight callback registered, or a server error).
+- Check `err.ok()` before using the ID. A request without an active session
+  returns `kInvalidState`. A prompt longer than 2,048 bytes returns
+  `kProcessingFailed`.
 
 ## Reading the Insight
 
@@ -83,14 +86,9 @@ is currently delivered with `type()` == `INSIGHT_TYPE_VITALS` (`SPEECH` and
 on-demand replies from auto-fired vitals. Full field documentation is in
 [Data Types → Insight](../../docs/data-types.md#insight).
 
-Automatic insights depend on stable metric availability and service responses;
-there is no fixed time-to-first-insight guarantee. See
-[Measurement Quality](../../docs/measurement-quality.md) for approximate metric
-startup times. On-demand requests use new measurements when available and may
-be prompt-only even after an earlier insight. Waiting a fixed 15 seconds does
-not guarantee physiology will accompany a request. The service may return no
-insight for a request, in which case no insight callback or observable update
-is delivered. See the [Insights overview](../../docs/llm-insights/index.md).
+Check [measurement quality](../../docs/measurement-quality.md) before asking
+about a specific metric. A fixed delay cannot guarantee a reading. If a request
+produces no insight, the SDK does not invoke the callback.
 
 ## Complete examples
 
@@ -124,7 +122,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  // 1-2. Init + metrics: breathing (defaults) + cardio must both be active.
+  // 1-2. Init + metrics: breathing (defaults) + cardio for full vitals context.
   spectra::SmartSpectraConfig config;
   config.api_key = argv[1];
   config.AddMetrics(spectra::SmartSpectraConfig::DefaultSupportedMetrics());

@@ -144,5 +144,11 @@ jobs:
   CI runner needs network access.
 - **Linux runners need glibc 2.35+** (Ubuntu 22.04+, Debian 12+); the native
   runtime is built on Ubuntu 22.04. `ubuntu-latest` qualifies.
+- **Vulkan on Linux.** The SDK can run inference on the CPU when no compatible
+  Vulkan driver is available. If you are pinned to SDK 3.4.0 and see
+  `vkCreateInstance failed with ErrorIncompatibleDriver`, set
+  `VK_ICD_FILENAMES` to the absolute path of an installed Vulkan driver
+  manifest before starting Node. For example, a runner with Chromium's
+  SwiftShader installed may use `/usr/lib/chromium/vk_swiftshader_icd.json`.
 - **Smoke, not accuracy.** A recorded-clip run confirms the integration and
   model pipeline end to end; it is not an accuracy benchmark.

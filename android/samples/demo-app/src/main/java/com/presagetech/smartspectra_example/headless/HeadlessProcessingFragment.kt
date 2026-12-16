@@ -231,6 +231,13 @@ class HeadlessProcessingFragment : Fragment() {
                 updateStartButtonState()
             }
             ProcessingStatus.ERROR -> finalizeStoppedUiPreservingError()
+            // A session ends by itself once every requested metric is final.
+            ProcessingStatus.IDLE -> if (isMonitoring) {
+                finalizeStoppedUi()
+            } else {
+                startStopButton.text = getString(R.string.smart_spectra_headless_start)
+                updateStartButtonState()
+            }
             else -> if (!isMonitoring) {
                 startStopButton.text = getString(R.string.smart_spectra_headless_start)
                 updateStartButtonState()

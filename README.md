@@ -64,7 +64,7 @@ Presage also hosts an MCP (Model Context Protocol) server at `https://mcp.presag
   Node.js, C++, or .NET custom-input API.
 
 - **LLM Insights**  
-  Turn the vitals the SDK computes on-device into natural-language analysis from a large language model, on request. See the [LLM Insights overview](docs/llm-insights/index.md).
+  [Receive automatic Insights and request an insight with a prompt](docs/llm-insights/index.md).
 
 ## Model Cards and Limitations
 
@@ -81,7 +81,14 @@ Review the [SmartSpectra model cards and limitations](docs/model-cards-and-limit
 
 ## Telemetry and Privacy
 
-SDK telemetry is on by default and sends session summaries and full device readiness diagnostic reports. Reports may contain free text, file paths and platform context; authenticated requests can correlate them with an account/device. No raw video or measured vitals values are sent. See [SDK Telemetry & Privacy](docs/telemetry-and-privacy.md) for report contents and how to opt out.
+Telemetry is on by default. See [how to turn off telemetry](docs/telemetry-and-privacy.md#turning-it-off)
+for your platform. This setting does not disable Insights.
+
+See the SmartSpectra SDK Privacy Policy for
+[measurements and Insights (§4.2)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2),
+[usage records and telemetry (§4.4)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-4),
+[AI Insights (§7)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-7), and
+[retention (§10.1)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-10-1).
 
 ## Authentication
 

@@ -6,7 +6,7 @@ sidebarTitle: Migration Guide
 
 # SmartSpectra C++ SDK Migration Guide
 
-> Applies to SmartSpectra C++ SDK v3.x, including `v3.6.0-rc.2`.
+> Applies to SmartSpectra C++ SDK v3.x, including `v3.6.0-rc.3`.
 
 ## C++ SDK v3.6.0 Migration
 

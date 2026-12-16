@@ -82,8 +82,21 @@ public sealed partial class MainWindow : Window
                     ? RequestedMetrics.Append((int)MetricType.Bmi).ToArray()
                     : RequestedMetrics,
             });
+            // A session ends by itself once every requested metric is final (e.g. BMI is
+            // done). Idle after Running without a Stop in progress means that happened.
+            var sessionRan = false;
+            var session = _session;
             _session.StatusChanged += status =>
-                _dispatcher.TryEnqueue(() => StatusText.Text = $"Status: {status}");
+                _dispatcher.TryEnqueue(async () =>
+                {
+                    StatusText.Text = $"Status: {status}";
+                    if (status == ProcessingStatus.Running) sessionRan = true;
+                    if (status != ProcessingStatus.Idle || !sessionRan || _shuttingDown ||
+                        !ReferenceEquals(_session, session)) return;
+                    sessionRan = false;
+                    await ResetToIdleAsync();
+                    Log("Session complete. Press Start to measure again.");
+                });
             _session.ValidationChanged += (code, hint, timestampUs) =>
                 _dispatcher.TryEnqueue(() => ValidationText.Text = $"Validation: {code} {hint}".Trim());
             _session.MetricsReceived += (metrics, timestampUs) =>

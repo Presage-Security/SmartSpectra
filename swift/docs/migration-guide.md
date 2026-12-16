@@ -6,10 +6,10 @@ sidebarTitle: Migration Guide
 
 # SmartSpectra Swift SDK Migration Guide
 
-> Applies to SmartSpectra Swift SDK v3.x, including `v3.6.0-rc.2`.
+> Applies to SmartSpectra Swift SDK v3.x, including `v3.6.0-rc.3`.
 > Migrating from a v3.0 release-candidate prior to rc.13, or from v2.x.
 
-## Swift SDK `v3.6.0-rc.2` Migration
+## Swift SDK `v3.6.0-rc.3` Migration
 
 ### Rotated frames report `FRAME_NOT_UPRIGHT`
 

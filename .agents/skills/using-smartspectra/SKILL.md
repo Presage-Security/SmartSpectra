@@ -8,13 +8,14 @@ description: Use when a developer wants to measure vitals (pulse, breathing, ...
 ## What it is
 
 SmartSpectra (Presage Technologies) measures vitals — pulse, breathing, and more — from an
-ordinary camera or a recorded video, using nothing but the frames themselves. All metric
-computation happens **on-device**, inside the SDK. Online SDK distributions use Presage
-services for authentication, subscription access, and model delivery. Optional LLM Insights
-send selected measured vitals and prompts for remote analysis; telemetry is enabled by default
-and sends diagnostics, not measured vitals or raw video. See the platform documentation and
-[Telemetry & Privacy](https://presagetech.com/docs/smartspectra-sdk/telemetry-and-privacy)
-for network and data-sharing details. Metric computation itself remains on-device.
+ordinary camera or a recorded video. For integration steps, see the
+[LLM Insights API](https://presagetech.com/docs/smartspectra-sdk/llm-insights)
+and [how to turn off telemetry](https://presagetech.com/docs/smartspectra-sdk/telemetry-and-privacy#turning-it-off).
+For data handling, refer to the SmartSpectra SDK Privacy Policy on
+[measurements and Insights (§4.2)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2),
+[usage records and telemetry (§4.4)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-4),
+[AI Insights (§7)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-7), and
+[retention (§10.1)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-10-1).
 
 The SDK exposes one language-agnostic metrics payload and lifecycle across every binding — C++,
 Swift/iOS, Kotlin/Android, and Node/TypeScript. Everything below applies no matter which binding

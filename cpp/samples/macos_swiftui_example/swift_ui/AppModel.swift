@@ -21,6 +21,7 @@ final class AppModel: NSObject, ObservableObject, SmartSpectraRunnerDelegate {
     @Published var lastMetricTime = "never"
     @Published var apiKey: String
     @Published var isRunning = false
+    private var sessionRan = false
     @Published private(set) var cameras: [SmartSpectraCamera] = []
     @Published private(set) var selectedCameraID: String?
     @Published private(set) var cameraDiscoveryError = ""
@@ -79,6 +80,7 @@ final class AppModel: NSObject, ObservableObject, SmartSpectraRunnerDelegate {
         lastMetricTime = "never"
         diagnostics = "Frames: 0 | accepted: 0 | blocked: 0"
         isRunning = true
+        sessionRan = false
         processingStatus = "starting"
         if let message = runner.start(withAPIKey: trimmedAPIKey, cameraID: selectedCameraID) {
             errorMessage = message
@@ -101,6 +103,18 @@ final class AppModel: NSObject, ObservableObject, SmartSpectraRunnerDelegate {
     func smartSpectraRunnerDidUpdateStatus(_ processing: String, validation: String) {
         if !processing.isEmpty {
             processingStatus = processing
+            // A session ends by itself once every requested metric is final, and an
+            // error ends it too: return the controls to Start once it has run.
+            if processing == "kRunning" {
+                sessionRan = true
+            } else if isRunning && sessionRan && (processing == "kIdle" || processing == "kError") {
+                runner.stop()
+                isRunning = false
+                sessionRan = false
+                if processing == "kIdle" {
+                    processingStatus = "session complete"
+                }
+            }
         }
         if !validation.isEmpty {
             validationStatus = validation

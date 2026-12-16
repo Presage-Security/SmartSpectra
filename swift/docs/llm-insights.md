@@ -6,14 +6,17 @@ sidebarTitle: LLM Insights
 
 # Swift LLM Insights
 
-Platform-specific usage for the Swift SDK. For what LLM Insights are, the
-request/response model, required metrics, and the privacy notice, see the
-[LLM Insights overview](../../docs/llm-insights/index.md).
+Observe `sdk.insight` and call `sdk.requestInsight(_:)` on the main actor.
+See the [LLM Insights overview](../../docs/llm-insights/index.md) for the common API
+and the SmartSpectra SDK Privacy Policy for
+[measurements and Insights (§4.2)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2) and
+[AI Insights (§7)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-7).
 
-## Enable the required metrics
+## Configure metrics
 
-Insights summarize the buffered vitals, so breathing (the default set) and
-cardio must both be active. Assign both bundles to `requestedMetrics`:
+The breathing bundle includes breathing rate. The cardio bundle adds pulse
+rate and heart rate variability (HRV). Set `requestedMetrics` to include both bundles
+to measure all three.
 
 ```swift
 sdk.config.requestedMetrics =
@@ -74,9 +77,6 @@ do {
 }
 ```
 
-The prompt is combined with the latest buffered metrics when they exist,
-otherwise sent prompt-only.
-
 ## Reading the Insight
 
 `Insight` is a generated SwiftProtobuf struct. There are **no** `hasAnalysis` /
@@ -92,14 +92,9 @@ otherwise sent prompt-only.
 Full field documentation is in
 [Data Types → Insight](../../docs/data-types.md#insight).
 
-Automatic insights depend on stable metric availability and service responses;
-there is no fixed time-to-first-insight guarantee. See
-[Measurement Quality](../../docs/measurement-quality.md) for approximate metric
-startup times. On-demand requests use new measurements when available and may
-be prompt-only even after an earlier insight. Waiting a fixed 15 seconds does
-not guarantee physiology will accompany a request. The service may return no
-insight for a request, in which case no insight callback or observable update
-is delivered. See the [Insights overview](../../docs/llm-insights/index.md).
+Check [measurement quality](../../docs/measurement-quality.md) before asking
+about a specific metric. A fixed delay cannot guarantee a reading. If a request
+produces no insight, the `insight` property stays unchanged.
 
 ## See also
 

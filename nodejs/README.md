@@ -46,6 +46,17 @@ postinstall download; the binding loads the package matching your machine at
 runtime. SDK-thread callbacks are marshalled onto the V8 event loop by koffi
 thread-safe trampolines.
 
+## Data and Privacy
+
+To turn off telemetry, pass `enableTelemetry: false` to the `SmartSpectraSDK`
+constructor. This setting does not disable Insights.
+
+See the SmartSpectra SDK Privacy Policy for
+[measurements and Insights (§4.2)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-2),
+[usage records and telemetry (§4.4)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-4-4),
+[AI Insights (§7)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-7), and
+[retention (§10.1)](https://presagetech.com/legal/privacy-policy/#sdk-privacy-policy-10-1).
+
 ## Supported Platforms
 
 | Platform | Status | Notes |

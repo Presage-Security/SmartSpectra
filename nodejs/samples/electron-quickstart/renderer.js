@@ -239,15 +239,11 @@ let metricsCount = 0;
 // Timestamp of the first Measurement we receive — used as the chart x-axis
 // origin so seconds count from session start, not from the Unix epoch.
 let timeOriginUs = null;
-// Live MediaStream — surfaced by the SDK through the 'streamAvailable' event
-// once start() has acquired the camera. The host app owns rendering it to the
-// preview; the SDK owns the lifecycle (release on stop/destroy).
-let activeStream = null;
 
-// SDK is constructed on first Start so the metric toggles take effect each
-// session. `requestedMetrics` is fixed at construction time on the SDK, so
-// Stop + destroy + rebuild is the path to apply changes.
+// requestedMetrics is fixed at construction, so each Start gets a fresh SDK.
 let sdk = null;
+let stopRequested = false;
+let finishTimer = null;
 
 function readRequestedMetrics() {
     const codes = [...breathingMetrics];
@@ -336,6 +332,12 @@ function handleMetrics(metrics) {
     if (metrics.bmi) showBmi(metrics.bmi);
 }
 
+function showStatus(status) {
+    const label = STATUS_NAMES[status] || `Status(${status})`;
+    els.statusBadge.textContent = label;
+    els.statusBadge.className = `status status-${label.toLowerCase()}`;
+}
+
 function buildSdk() {
     const requested = readRequestedMetrics();
     console.log('[sample] requestedMetrics =', requested);
@@ -349,42 +351,29 @@ function buildSdk() {
         enableAccumulatedOutput: false,
     });
 
+    const session = sdk;
+    let active = false;
     sdk.on('processingStatus', (status) => {
-        const label = STATUS_NAMES[status] || `Status(${status})`;
-        console.log(`[sample] processingStatus -> ${label} (${status})`);
-        els.statusBadge.textContent = label;
-        els.statusBadge.className = `status status-${label.toLowerCase()}`;
-        // Authoritative button state per ProcessingStatus (each branch sets
-        // all three so state never leaks across transitions).
-        if (status === ProcessingStatus.kStarting) {
-            // Startup can stall before the watchdog fires, so keep it
-            // abortable: Start stays disabled (already starting), Stop
-            // cancels, Reset waits for a terminal state.
-            // SmartSpectra::Stop() is valid from kStarting.
-            els.btnStart.disabled = true;
-            els.btnStop.disabled = false;
-            els.btnReset.disabled = true;
-        } else if (status === ProcessingStatus.kRunning) {
-            els.btnStart.disabled = true;
-            els.btnStop.disabled = false;
-            els.btnReset.disabled = true;
-        } else if (status === ProcessingStatus.kStopping) {
-            // Mid-teardown: nothing is actionable until it settles to Idle.
-            els.btnStart.disabled = true;
+        if (sdk !== session) return;
+        console.log(`[sample] processingStatus -> ${STATUS_NAMES[status]} (${status})`);
+        if (stopRequested && status !== ProcessingStatus.kStopping) return;
+        if (status === ProcessingStatus.kIdle || status === ProcessingStatus.kUninitialized) {
+            // Idle can precede Starting or arrive even after reset() fails.
+            // Only a run that actually started can complete on its own.
+            if (!active) return;
+            active = false;
             els.btnStop.disabled = true;
-            els.btnReset.disabled = true;
-        } else if (status === ProcessingStatus.kError) {
-            els.btnStart.disabled = true;
-            els.btnStop.disabled = true;
-            els.btnReset.disabled = false;
-        } else if (status === ProcessingStatus.kIdle || status === ProcessingStatus.kUninitialized) {
-            // Start re-enables on idle so the user can re-arm without
-            // needing a preview stream — the SDK acquires its own camera
-            // inside start() and surfaces it via 'streamAvailable'.
-            els.btnStart.disabled = false;
-            els.btnStop.disabled = true;
-            els.btnReset.disabled = false;
+            // Destroy outside the SDK callback.
+            finishTimer = setTimeout(finishSession, 0);
+            return;
         }
+        showStatus(status);
+        // A stalled startup can be cancelled with Stop.
+        const canStop = status === ProcessingStatus.kStarting || status === ProcessingStatus.kRunning;
+        if (canStop) active = true;
+        if (status === ProcessingStatus.kError) active = false;
+        els.btnStop.disabled = !canStop;
+        els.btnReset.disabled = status !== ProcessingStatus.kError;
     });
 
     sdk.on('validationStatus', (code, timestampUs, hint) => {
@@ -417,6 +406,7 @@ function buildSdk() {
     });
 
     sdk.on('error', (code, message, retryable) => {
+        if (sdk !== session) return;
         console.error(`[sample] error code=${code} retryable=${retryable}: ${message}`);
         els.errorBanner.hidden = false;
         els.errorCode.textContent = code;
@@ -428,7 +418,6 @@ function buildSdk() {
     // also fires on every Start after a Stop, so the preview rebinds
     // automatically across sessions.
     sdk.on('streamAvailable', (stream) => {
-        activeStream = stream;
         els.preview.srcObject = stream;
         // Electron's autoplay policy doesn't always honor `<video autoplay>`
         // when srcObject is assigned after page load — kick playback
@@ -450,65 +439,79 @@ function applyBmiVisibility() {
 
 // UI handlers ----------------------------------------------------------------
 async function startMeasurement() {
+    // A programmatic Start can arrive before the completion timer fires.
+    if (finishTimer !== null) releaseSession();
+    if (sdk) return;
     els.btnStart.disabled = true;
+    els.btnReset.disabled = true;
     els.errorBanner.hidden = true;
     setTogglesEnabled(false);
     metricsCount = 0;
     timeOriginUs = null;
     clearCharts();
+    let session;
     try {
-        if (!sdk) buildSdk();
+        buildSdk();
+        session = sdk;
         // The SDK acquires the camera itself and emits 'streamAvailable'
         // with the live MediaStream — see the listener in buildSdk(). Host
         // apps that need a custom camera, virtual source, or
         // desktopCapturer feed can call sdk.useMediaStream(...) before
         // start() to override.
-        await sdk.start();
+        await session.start();
     } catch (err) {
+        // Stop owns cleanup if it cancelled this Start, even if a new session has begun.
+        if (session && (stopRequested || sdk !== session)) return;
         els.errorBanner.hidden = false;
         els.errorCode.textContent = err.code ?? 'JS';
         els.errorMessage.textContent = err.message;
-        els.btnStart.disabled = false;
-        setTogglesEnabled(true);
+        releaseSession();
     }
+}
+
+// Release the old selection before unlocking the toggles. Keep charts for review.
+function releaseSession() {
+    clearTimeout(finishTimer);
+    finishTimer = null;
+    sdk?.destroy();
+    sdk = null;
+    els.preview.srcObject = null;
+    showStatus(ProcessingStatus.kIdle);
+    els.btnStart.disabled = false;
+    els.btnStop.disabled = true;
+    els.btnReset.disabled = false;
+    setTogglesEnabled(true);
+}
+
+function finishSession() {
+    releaseSession();
+    els.validation.textContent = 'Session complete. Press Start to measure again.';
+    els.validation.className = 'hint hint-ok';
 }
 
 async function stopMeasurement() {
     els.btnStop.disabled = true;
+    stopRequested = true;
     try { if (sdk) await sdk.stop(); } catch (err) {
         console.error('stop() failed:', err);
     }
-    // The SDK released the camera inside stop() — drop the local preview
-    // reference too. The next Start will re-acquire and refire
-    // 'streamAvailable'.
-    activeStream = null;
-    els.preview.srcObject = null;
-    // Destroy the SDK so the next Start picks up any toggle changes —
-    // requestedMetrics is fixed at construction time.
-    if (sdk) {
-        try { sdk.destroy(); } catch { /* already destroyed */ }
-        sdk = null;
-    }
-    els.btnStart.disabled = false;
-    setTogglesEnabled(true);
-    // Charts intentionally persist after Stop so the user can review the
-    // final waveform.
+    stopRequested = false;
+    releaseSession();
 }
 
 async function resetSession() {
+    if (els.btnReset.disabled) return;
     els.btnReset.disabled = true;
     try {
         if (sdk) await sdk.reset();
-        els.errorBanner.hidden = true;
-        // reset() releases the camera; the next Start will reacquire.
-        activeStream = null;
-        els.preview.srcObject = null;
-        els.btnStart.disabled = false;
-        clearCharts();
     } catch (err) {
         console.error('reset() failed:', err);
         els.btnReset.disabled = false;
+        return;
     }
+    releaseSession();
+    els.errorBanner.hidden = true;
+    clearCharts();
 }
 
 els.btnStart.addEventListener('click', startMeasurement);
@@ -525,5 +528,5 @@ applyBmiVisibility();
 // Clean shutdown when the window closes so the main-process SDK joins its
 // worker threads before the Electron process tears the renderer down.
 window.addEventListener('beforeunload', () => {
-    if (sdk) { try { sdk.destroy(); } catch { /* already destroyed */ } }
+    sdk?.destroy();
 });

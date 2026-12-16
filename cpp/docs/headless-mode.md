@@ -114,6 +114,31 @@ if (auto err = sdk.UseFile("video.mp4")
 [C++ Metrics](metrics.md) for the metric request configuration and the
 metric catalog.
 
+## Losing the network
+
+A measurement needs a network connection from start to finish. Without one the
+session stops with `kNetworkError`:
+
+| When the network is missing | What your app sees |
+| --- | --- |
+| Before `Start()` | `Start()` still succeeds. No metrics arrive, and the session fails after about 10 seconds. |
+| During a measurement | The session fails within about 10 seconds. It can ride out a shorter interruption. |
+
+`SetOnError` receives the error with `retryable` set to `true`, and the status
+becomes `kError`. The session does not resume by itself. Once the network is
+back, recover and start a new measurement from your own thread, not from inside
+the callback:
+
+```cpp
+if (auto err = sdk.Reset(); !err.ok()) {
+    // Handle reset error: err.FullMessage()
+} else if (auto start_err = sdk.Start(); !start_err.ok()) {
+    // Handle startup error: start_err.FullMessage()
+}
+```
+
+`Reset()` keeps the frame source you configured.
+
 ## Running Headlessly in CI
 
 Feed a recorded video through `UseFile` instead of a live camera to run an
